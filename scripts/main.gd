@@ -374,8 +374,7 @@ func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
 	if e.metin:
 		for k in (2 if randf() < 0.2 else 1):
-			if randf() < 0.75 or k > 0:
-				drop(e.position, "book", {"s": randi() % 3})
+			drop(e.position, "book", {"s": randi() % 3})
 		if randf() < 0.4:
 			drop(e.position, "item", Game.make_item(e.level, 2.0))
 		for k in 1 + randi() % 2:
