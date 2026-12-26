@@ -83,6 +83,19 @@ func run() -> void:
 	await wait(1.5)
 	check(m.region == "field" and m.enemies.size() > 20, "ormana geçti, canavar: %d" % m.enemies.size())
 	await shot("3_orman")
+	check(m.sword != null and m.sword.visible, "tek elli kılıç takılı")
+	m.hud.open_bigmap()
+	await wait(0.3)
+	check(m.hud.current_menu == "fill_bigmap", "büyük harita açıldı")
+	await shot("3a2_buyuk_harita")
+	m.hud.close_menu()
+	var calm = m.enemies.filter(func(x): return not x.metin and not x.aggressive)[0]
+	m.player.position = calm.home + Vector3(2.0, 0, 0)
+	var hp0 = g.hp
+	await wait(2.5)
+	check(g.hp >= hp0 and calm.state == 0, "canavar sen vurmadan saldırmıyor")
+	var wpn = g.make_item(23, 1.0, 2)
+	check(wpn.lv == 20 and g.item_name(wpn).contains("Gök Kılıcı"), "silah kademesi: " + g.item_name(wpn))
 	var stones = m.enemies.filter(func(x): return x.metin)
 	check(stones.size() == 6, "haritada 6 metin taşı var")
 	g.level = 30

@@ -9,7 +9,7 @@ const HUMAN := {
 }
 const PLAYER := {
 	"idle": "Idle", "walk": "Walking_A", "run": "Running_A",
-	"attack": "Dualwield_Melee_Attack_Slice", "attack2": "Dualwield_Melee_Attack_Chop", "attack3": "Dualwield_Melee_Attack_Stab",
+	"attack": "1H_Melee_Attack_Slice_Diagonal", "attack2": "1H_Melee_Attack_Chop", "attack3": "1H_Melee_Attack_Stab", "attack4": "1H_Melee_Attack_Slice_Horizontal",
 	"shoot": "1H_Ranged_Shoot", "dash": "Dodge_Forward", "spin": "2H_Melee_Attack_Spinning",
 	"cast": "Spellcast_Shoot", "hit": "Hit_A", "death": "Death_A", "cheer": "Cheer", "sit": "Sit_Chair_Idle",
 }

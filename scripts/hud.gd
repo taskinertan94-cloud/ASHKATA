@@ -45,6 +45,7 @@ var map_info: Dictionary = {}
 var tex := {}
 var sel := {}
 var skill_btn: Button
+var fps_label: Label
 var current_menu := ""
 
 
@@ -119,7 +120,7 @@ func _ready() -> void:
 	root.add_child(msg_label)
 	var right := HBoxContainer.new()
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -420
+	right.offset_left = -500
 	right.offset_right = -150
 	right.offset_top = 8
 	right.offset_bottom = 52
@@ -133,11 +134,23 @@ func _ready() -> void:
 	weapon_btn.custom_minimum_size = Vector2(80, 44)
 	weapon_btn.pressed.connect(func(): action.emit("weapon"))
 	right.add_child(weapon_btn)
+	var opt := Button.new()
+	opt.text = "Ayar"
+	opt.custom_minimum_size = Vector2(70, 44)
+	opt.pressed.connect(open_settings)
+	right.add_child(opt)
 	var bag := Button.new()
 	bag.text = "Çanta"
 	bag.custom_minimum_size = Vector2(80, 44)
 	bag.pressed.connect(open_bag)
 	right.add_child(bag)
+	fps_label = Label.new()
+	fps_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	fps_label.offset_top = 34
+	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fps_label.add_theme_font_size_override("font_size", 12)
+	fps_label.add_theme_constant_override("outline_size", 4)
+	root.add_child(fps_label)
 	death_label = Label.new()
 	death_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -205,7 +218,7 @@ func refresh() -> void:
 	xp_bar.max_value = Game.xp_needed()
 	xp_bar.value = Game.xp
 	res_label.text = "Altın %d  •  İksir %d  •  Parça %d  •  Kağıt %d" % [Game.gold, Game.potions, Game.parts, Game.scrolls]
-	weapon_btn.text = "Hançer" if Game.weapon == 0 else "Yay"
+	weapon_btn.text = "Kılıç" if Game.weapon == 0 else "Yay"
 	skill_btn.text = "Beceri" + (" (%d)" % Game.skill_points if Game.skill_points > 0 else "")
 	skill_btn.add_theme_color_override("font_color", Color("#ffe08a") if Game.skill_points > 0 else INK)
 	quest_label.text = "Görev: " + Game.quest_text()
@@ -223,6 +236,9 @@ func _process(delta: float) -> void:
 	for f in floaters:
 		f.t += delta
 	floaters = floaters.filter(func(f): return f.t < 0.9)
+	fps_label.visible = Game.show_fps
+	if Game.show_fps:
+		fps_label.text = "FPS %d  •  Grafik: %s" % [Engine.get_frames_per_second(), Game.GFX_NAMES[Game.gfx]]
 	overlay.queue_redraw()
 
 
@@ -279,6 +295,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
+		if t.pressed and t.position.distance_to(Vector2(overlay.size.x - 74, 76)) < 64.0:
+			open_bigmap()
+			return
 		if t.pressed:
 			var b := button_at(t.position)
 			if b == "attack":
@@ -608,7 +627,8 @@ func stacks() -> Array:
 	var out: Array = []
 	if Game.potions > 0: out.append(["potion", "item_potion", Game.potions, "Kırmızı İksir", "Canının %45'ini doldurur."])
 	if Game.parts > 0: out.append(["part", "item_part", Game.parts, "Yükseltme Parçası", "Demircide eşya basmak için."])
-	if Game.scrolls > 0: out.append(["scroll", "item_scroll", Game.scrolls, "Efsun Kağıdı", "Silaha efsun ekler ya da değiştirir."])
+	if Game.scrolls > 0: out.append(["scroll", "item_scroll", Game.scrolls, "Efsun Ekleme Kağıdı", "Eşyaya yeni bir efsun ekler (en fazla 5)."])
+	if Game.switches > 0: out.append(["switch", "item_scroll", Game.switches, "Efsun Değiştirme Kağıdı", "Eşyanın efsunlarını yeniden çevirir."])
 	for i in 10:
 		if Game.books[i] > 0:
 			out.append(["book%d" % i, "item_book", Game.books[i], "Beceri Kitabı: " + Game.book_name(i), "Master olan skilli bir kademe yükseltir. Yanabilir!"])
@@ -715,9 +735,8 @@ func fill_bag() -> void:
 		title.text = Game.item_name(it) + ("" if Game.is_active(int(it.slot)) else "  (şu an kullanılmıyor)")
 		title.add_theme_color_override("font_color", Game.rarity_color(it))
 		desc.text = Game.item_desc(it)
-		if key == "2" or key == "3":
-			var label := "Efsun ekle" if it.bonus.size() < 5 else "Efsunları değiştir"
-			row_btn(acts, "%s (kağıt: %d)" % [label, Game.scrolls], func(): Game.enchant(key), Game.scrolls > 0)
+		row_btn(acts, "Efsun ekle (%d)" % Game.scrolls, func(): Game.enchant(key), Game.scrolls > 0 and it.bonus.size() < 5)
+		row_btn(acts, "Efsun değiştir (%d)" % Game.switches, func(): Game.switch_bonus(key), Game.switches > 0 and not it.bonus.is_empty())
 	elif sel.has("stack"):
 		var id: String = sel.stack
 		for st in stacks():
@@ -771,6 +790,12 @@ func fill_shop() -> void:
 	row_text(r, "Kırmızı iksir: canının %%45'ini doldurur")
 	row_btn(r, "1 al (%d)" % Game.POTION_PRICE, func(): buy_potion(1), Game.gold >= Game.POTION_PRICE)
 	row_btn(r, "10 al (%d)" % (Game.POTION_PRICE * 10), func(): buy_potion(10), Game.gold >= Game.POTION_PRICE * 10)
+	text("Silahçı (Sv 30'a kadar; daha iyileri metin ve bosslardan düşer)", GOLD, 16)
+	for lv in [1, 5, 10, 15, 20, 25, 30]:
+		var rw := row()
+		row_text(rw, "Sv %d:  %s  /  %s" % [lv, Game.SWORD_NAMES[lv / 5], Game.BOW_NAMES[lv / 5]])
+		row_btn(rw, "Kılıç (%d)" % Game.weapon_price(lv), func(): Game.buy_weapon(2, lv), Game.gold >= Game.weapon_price(lv))
+		row_btn(rw, "Yay (%d)" % Game.weapon_price(lv), func(): Game.buy_weapon(3, lv), Game.gold >= Game.weapon_price(lv))
 	if not Game.inventory.is_empty():
 		var total := 0
 		for it in Game.inventory:
@@ -833,7 +858,7 @@ func fill_quest() -> void:
 			for sk in gr.skills:
 				names.append(sk[0])
 			var r := row()
-			row_text(r, "%s (%s)\n%s" % [gr.name, "hançer" if int(gr.weapon) == 0 else "yay", ", ".join(names)])
+			row_text(r, "%s (%s)\n%s" % [gr.name, "tek elli kılıç" if int(gr.weapon) == 0 else "yay", ", ".join(names)])
 			row_btn(r, "Bu yolu seç", func(): Game.choose_group(g))
 		return
 	var q := Game.quest()
@@ -950,3 +975,101 @@ func buy_hay(n: int) -> void:
 		Game.gold -= Game.HAY_PRICE * n
 		Game.hay += n
 		Game.changed.emit()
+
+
+func open_settings() -> void:
+	open_menu("Ayarlar", "fill_settings")
+	fill_settings()
+
+
+func fill_settings() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	text("Grafik kalitesi: %s" % Game.GFX_NAMES[Game.gfx], GOLD, 18)
+	text("Telefonda dene: FPS 30'un üstündeyse akıcıdır. Ultra en yüksek gölge, kenar yumuşatma, çözünürlük, ağaç ve çimen yoğunluğudur; kasarsa bir alt kademeye in.", Color("#b8ac98"), 13)
+	var r := row()
+	for g in 4:
+		row_btn(r, Game.GFX_NAMES[g], func(): set_gfx(g), Game.gfx != g)
+	var r2 := row()
+	row_btn(r2, "FPS göstergesi: " + ("açık" if Game.show_fps else "kapalı"), func(): Game.show_fps = not Game.show_fps; fill_settings())
+
+
+func set_gfx(g: int) -> void:
+	Game.gfx = g
+	Game.save_game()
+	close_menu()
+	action.emit("gfx")
+
+
+# ---------- Büyük harita ----------
+
+func open_bigmap() -> void:
+	open_menu(String(map_info.get("title", "Harita")), "fill_bigmap")
+	fill_bigmap()
+
+
+func fill_bigmap() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	var cv := Control.new()
+	cv.custom_minimum_size = Vector2(maxf(400.0, panel.size.x - 40.0), maxf(300.0, panel.size.y - 110.0))
+	cv.draw.connect(func(): draw_bigmap(cv))
+	panel_box.add_child(cv)
+	text("Sarı: NPC ve çıkışlar   •   Kırmızı: canavar kampları   •   Turuncu: metin taşları   •   Beyaz ok: sen", Color("#b8ac98"), 12)
+
+
+func draw_bigmap(cv: Control) -> void:
+	if map_info.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	var b: Rect2 = map_info.bounds
+	var size := cv.size
+	var k := minf(size.x / b.size.x, size.y / b.size.y) * 0.96
+	var origin := size / 2.0 - (b.position + b.size / 2.0) * k
+	var mp := func(w: Vector3) -> Vector2:
+		return origin + Vector2(w.x, w.z) * k
+	var rect := Rect2(origin + b.position * k, b.size * k)
+	cv.draw_rect(rect, Color(0.12, 0.16, 0.09, 0.95))
+	cv.draw_rect(rect, GOLD, false, 2.0)
+	var town: bool = map_info.get("safe", false)
+	if not town and not map_info.get("dungeon", false):
+		var pts := PackedVector2Array()
+		var z := b.position.y
+		while z <= b.end.y:
+			pts.append(mp.call(Vector3(World.path_x(z), 0, z)))
+			z += 2.0
+		cv.draw_polyline(pts, Color("#8a6a44"), maxf(3.0, 4.0 * k))
+	for r in map_info.get("rects", []):
+		var rr: Rect2 = r
+		var clip := rr.intersection(b)
+		cv.draw_rect(Rect2(origin + clip.position * k, clip.size * k), Color("#2f6f8f"))
+	if town:
+		for c in map_info.get("circles", []):
+			if c.z > 1.5:
+				cv.draw_circle(mp.call(Vector3(c.x, 0, c.y)), c.z * k, Color(0.45, 0.4, 0.34, 0.9))
+	for camp in map_info.get("camps", []):
+		var p: Vector2 = mp.call(camp.pos)
+		var lv: Array = camp.lv
+		if camp.get("metin", false):
+			var d := 7.0
+			cv.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), Color("#ff8a2a"))
+			cv.draw_string_outline(font, p + Vector2(-50, -10), "Metin Sv%d" % int(lv[0]), HORIZONTAL_ALIGNMENT_CENTER, 100, 11, 4, Color.BLACK)
+			cv.draw_string(font, p + Vector2(-50, -10), "Metin Sv%d" % int(lv[0]), HORIZONTAL_ALIGNMENT_CENTER, 100, 11, Color("#ffb070"))
+		else:
+			var boss: bool = camp.get("boss", false)
+			cv.draw_circle(p, 7.0 if boss else 5.0, Color("#ff9a2a") if boss else Color("#d8404a"))
+			var label := "%s Sv%d" % [camp.mob[0], int(lv[0])] if not boss else "BOSS: %s" % camp.mob[0]
+			cv.draw_string_outline(font, p + Vector2(-60, -8), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, 4, Color.BLACK)
+			cv.draw_string(font, p + Vector2(-60, -8), label, HORIZONTAL_ALIGNMENT_CENTER, 120, 10, INK)
+	for n in map_info.get("npcs", []):
+		var p: Vector2 = mp.call(n.pos)
+		cv.draw_circle(p, 6.0, Color("#ffd94a"))
+		cv.draw_string_outline(font, p + Vector2(-60, 18), n.name, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color.BLACK)
+		cv.draw_string(font, p + Vector2(-60, 18), n.name, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color("#ffe08a"))
+	if player_ref:
+		var c: Vector2 = mp.call(player_ref.position)
+		var yaw := player_ref.rotation.y
+		var fwd := Vector2(sin(yaw), cos(yaw))
+		var side := Vector2(fwd.y, -fwd.x)
+		cv.draw_colored_polygon(PackedVector2Array([c + fwd * 10.0, c - fwd * 6.0 + side * 6.0, c - fwd * 6.0 - side * 6.0]), Color.WHITE)
+		cv.draw_arc(c, 12.0, 0, TAU, 24, Color(1, 1, 1, 0.6), 1.5)

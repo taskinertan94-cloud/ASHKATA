@@ -100,6 +100,8 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 	var by_path := {}
 	var placed := 0
 	var tries := 0
+	var base_count := count
+	count = int(count * float(Game.TREE_F[Game.gfx]))
 	while placed < count and tries < count * 8:
 		tries += 1
 		var p := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
@@ -120,7 +122,7 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		instances(root, key.get_slice("|", 0), by_path[key])
 	var rocks := ["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1", "Rock_Moss_2"]
 	var bushes := ["Bush_1", "Bush_2", "BushBerries_1", "Plant_1", "TreeStump_Moss"]
-	var grass := ["Grass", "Grass_2", "Grass_Short", "Flowers", "Grass_Short"]
+	var grass := ["Grass", "Grass_2", "Grass_Short", "Flowers", "Grass_Short", "Flowers", "Plant_1"]
 	match style:
 		"snow":
 			rocks = ["Rock_Snow_1", "Rock_Snow_2"]
@@ -133,10 +135,10 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		"dead":
 			bushes = ["TreeStump", "TreeStump_Moss", "Plant_1"]
 			grass = ["Grass_Short", "Grass_2"]
-	scatter_set(root, rng, area, avoid, rocks, int(count * 0.5), 1.4, 3.2, circles, 0.3)
+	scatter_set(root, rng, area, avoid, rocks, int(base_count * 0.5), 1.4, 3.2, circles, 0.3)
 	scatter_set(root, rng, area, avoid, bushes, int(count * 0.6), 1.0, 1.8, [], 0.0)
 	if not grass.is_empty():
-		scatter_set(root, rng, area, avoid, grass, count * 5, 0.7, 1.3, [], 0.0, false)
+		scatter_set(root, rng, area, avoid, grass, int(base_count * 5 * float(Game.GRASS_F[Game.gfx])), 0.7, 1.3, [], 0.0, false)
 
 
 static func scatter_set(root: Node3D, rng: RandomNumberGenerator, area: Rect2, avoid: Callable, names: Array, count: int, smin: float, smax: float, circles: Array, crad: float, shadows: bool = true) -> void:
@@ -323,6 +325,7 @@ static func build_town(root: Node3D) -> Dictionary:
 		"camps": [],
 		"difficulty": 1.0,
 		"safe": true,
+		"ambient": "pollen",
 		"env": {"bg": Color("#7fa6bf"), "amb": Color("#b7c4cf"), "amb_e": 0.55, "sun": Color("#ffe6c0"), "sun_e": 1.15, "fog": Color("#8aa0a8")},
 	}
 
@@ -389,6 +392,17 @@ static func env_of(def: Dictionary, dark: bool = false) -> Dictionary:
 	return {"bg": Color(e[0]), "amb": Color(e[1]), "amb_e": e[2], "sun": Color(e[3]), "sun_e": e[4], "fog": Color(e[0]).darkened(0.15)}
 
 
+static func ambient_of(def: Dictionary) -> String:
+	match String(def.style):
+		"snow": return "snow"
+		"cactus": return "sand"
+		"shadow": return "fireflies"
+		"dead":
+			return "embers" if def.water != "" and Color(def.water).r > 0.8 else "ash"
+		"sparse": return "leaves"
+	return "leaves"
+
+
 static func dungeon_level(ri: int) -> int:
 	return int(REGIONS[ri].lv[0]) + 7 if ri == 0 else int(REGIONS[ri].lv[0]) + 6
 
@@ -436,6 +450,16 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 			b = hi
 		camps.append({"pos": pos, "mob": mob, "lv": [a, b], "n": 3 if mob[1] in ["bull", "knight"] else 4})
 		Assets.prop(root, VIL + "Bonfire_Lit.glb", pos, 0.0, 2.6)
+		# Kamp çadırları ve sandıklar
+		var cloth := Color(def.g2).lerp(Color("#8a4a3a"), 0.5)
+		for tside in [-1, 1]:
+			var tp := pos + Vector3(tside * 3.4, 0, -2.6 + rng.randf_range(-0.6, 0.6))
+			var tent := Art.prism(root, Vector3(2.4, 1.9, 2.8), tp + Vector3(0, 0.95, 0), cloth.darkened(rng.randf() * 0.25))
+			tent.rotation.y = rng.randf_range(-0.4, 0.4)
+			Art.box(root, Vector3(0.6, 1.1, 0.05), tp + Vector3(0, 0.55, 1.41), Color("#2a1e18"))
+			circles.append(Vector3(tp.x, tp.z, 1.4))
+		Assets.prop(root, VIL + "Crate.glb", pos + Vector3(2.2, 0, 1.8), rng.randf() * TAU, 5.0)
+		Assets.prop(root, VIL + "Barrel.glb", pos + Vector3(-2.0, 0, 2.0), 0.0, 5.0)
 		if i % 2 == 0:
 			fire_lights.append(pos)
 	for p in fire_lights:
@@ -494,6 +518,7 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 		"camps": camps,
 		"difficulty": 1.0,
 		"safe": false,
+		"ambient": ambient_of(def),
 		"env": env_of(def),
 	}
 
@@ -542,5 +567,6 @@ static func build_dungeon(root: Node3D, ri: int) -> Dictionary:
 		"difficulty": 1.25,
 		"safe": false,
 		"dungeon": true,
+		"ambient": "dust",
 		"env": env_of(def, true),
 	}

@@ -6,7 +6,7 @@ signal message(text: String)
 
 const SAVE_PATH := "user://ashkata_save.json"
 const MAX_LEVEL := 99
-const SLOTS := ["Kask", "Zırh", "Hançer", "Yay", "Ayakkabı", "Bilezik", "Küpe", "Kolye"]
+const SLOTS := ["Kask", "Zırh", "Kılıç", "Yay", "Ayakkabı", "Bilezik", "Küpe", "Kolye"]
 const BONUS_NAMES := ["Saldırı %", "Can %", "Kritik %", "XP %", "Can çalma", "Hız %"]
 const BONUS_RANGE := [[2, 10], [2, 10], [1, 6], [2, 8], [1, 5], [2, 6]]
 const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
@@ -15,7 +15,7 @@ const RARITY_COLORS := ["#e8e4d8", "#6aa8ff", "#ffd94a", "#ff8a2a"]
 const RARITY_MULT := [1.0, 1.05, 1.15, 1.35]
 ## Metin2 usulü iki yol; her yolda 5 skill: [ad, açıklama, ruh, bekleme, ikon]
 const GROUPS := [
-	{"name": "Bıçak Dövüşü", "weapon": 0, "skills": [
+	{"name": "Kılıç Dövüşü", "weapon": 0, "skills": [
 		["Pusu", "Hedefin arkasına geçip ağır vurur", 15.0, 6.0, "icon_shadow"],
 		["Hızlı Saldırı", "Hedefe 4 seri darbe", 18.0, 7.0, "icon_attack"],
 		["Bıçak Çevirme", "Çevrendeki herkese savrulur", 25.0, 8.0, "icon_storm"],
@@ -37,6 +37,12 @@ const INV_SIZE := 90
 const HORSE_PRICE := 500
 const HORSE_LV_REQ := 10
 const HAY_PRICE := 10
+## Her 5 seviyede bir silah (Sv 1, 5, 10 ... 95)
+const SWORD_NAMES := ["Kısa Kılıç", "Demir Kılıç", "Bozkır Palası", "Kurt Dişi", "Gök Kılıcı", "Ötüken Kılıcı", "Börü Kılıcı", "Alp Kılıcı", "Han Kılıcı", "Albastı Kılıcı", "Ulu Kılıç", "Kemik Kılıç", "Kor Kılıcı", "Buz Kılıcı", "Gök Bekçisi", "Gölge Kılıcı", "Tulpar Kılıcı", "Umay Kılıcı", "Erlik Kılıcı", "Tengri Kılıcı"]
+const BOW_NAMES := ["Kısa Yay", "Av Yayı", "Bozkır Yayı", "Kurt Yayı", "Gök Yayı", "Ötüken Yayı", "Börü Yayı", "Alp Yayı", "Han Yayı", "Albastı Yayı", "Ulu Yay", "Kemik Yay", "Kor Yayı", "Buz Yayı", "Kartal Yayı", "Gölge Yayı", "Tulpar Yayı", "Umay Yayı", "Erlik Yayı", "Tengri Yayı"]
+const GFX_NAMES := ["Düşük", "Orta", "Yüksek", "Ultra"]
+const TREE_F := [0.5, 0.8, 1.0, 1.35]
+const GRASS_F := [0.25, 0.6, 1.0, 1.8]
 const POTION_PRICE := 15
 const PET_PRICE := 300
 
@@ -71,6 +77,9 @@ var horse_lv := 0
 var horse_xp := 0
 var stamina := 100.0
 var hay := 0
+var gfx := 1
+var switches := 0
+var show_fps := true
 var mana := 100.0
 var QUESTS: Array = []
 
@@ -184,10 +193,18 @@ func heal(amount: float) -> void:
 
 # ---------- Eşyalar ----------
 
-func make_item(lv: int, luck: float = 1.0) -> Dictionary:
+static func tier_level(lv: int) -> int:
+	return maxi(1, int(lv / 5) * 5)
+
+
+func make_item(lv: int, luck: float = 1.0, slot: int = -1) -> Dictionary:
 	var roll := randf() / luck
 	var r := 3 if roll < 0.01 else (2 if roll < 0.08 else (1 if roll < 0.3 else 0))
-	var it := {"slot": randi() % SLOTS.size(), "lv": clampi(lv, 1, MAX_LEVEL), "plus": 0, "bonus": [], "r": r}
+	var s := slot if slot >= 0 else randi() % SLOTS.size()
+	var ilv := clampi(lv, 1, MAX_LEVEL)
+	if s == 2 or s == 3:
+		ilv = tier_level(ilv)
+	var it := {"slot": s, "lv": ilv, "plus": 0, "bonus": [], "r": r}
 	var count: int = [0, 1, randi_range(2, 3), 4][r]
 	for i in count:
 		it.bonus.append(roll_bonus())
@@ -201,7 +218,12 @@ func rarity_color(it: Dictionary) -> Color:
 func item_name(it: Dictionary) -> String:
 	var r := int(it.get("r", 0))
 	var prefix: String = "" if r == 0 else RARITY_NAMES[r] + " "
-	return "%s%s Sv%d +%d" % [prefix, SLOTS[int(it.slot)], int(it.lv), int(it.plus)]
+	var base: String = SLOTS[int(it.slot)]
+	if int(it.slot) == 2:
+		base = SWORD_NAMES[clampi(int(it.lv) / 5, 0, 19)]
+	elif int(it.slot) == 3:
+		base = BOW_NAMES[clampi(int(it.lv) / 5, 0, 19)]
+	return "%s%s Sv%d +%d" % [prefix, base, int(it.lv), int(it.plus)]
 
 
 func item_desc(it: Dictionary) -> String:
@@ -285,20 +307,45 @@ func roll_bonus() -> Array:
 	return [kind, randi_range(int(r[0]), int(r[1]))]
 
 
+## Efsun Ekleme Kağıdı: eşyaya yeni bir efsun ekler (en fazla 5).
 func enchant(key: String) -> void:
-	if scrolls < 1:
-		message.emit("Efsun kağıdın yok. Zindanlarda düşer.")
-		return
 	var it: Dictionary = equipped[key]
+	if scrolls < 1 or it.bonus.size() >= 5:
+		message.emit("Efsun Ekleme Kağıdın yok ya da eşya dolu (5 efsun)")
+		return
 	scrolls -= 1
-	if it.bonus.size() < 5:
-		it.bonus.append(roll_bonus())
-	else:
-		var fresh: Array = []
-		for i in 5:
-			fresh.append(roll_bonus())
-		it.bonus = fresh
+	it.bonus.append(roll_bonus())
 	hp = minf(hp, max_hp())
+	changed.emit()
+
+
+## Efsun Değiştirme Kağıdı: mevcut efsunların hepsini yeniden çevirir.
+func switch_bonus(key: String) -> void:
+	var it: Dictionary = equipped[key]
+	if switches < 1 or it.bonus.is_empty():
+		message.emit("Efsun Değiştirme Kağıdın yok ya da eşyada efsun yok")
+		return
+	switches -= 1
+	var fresh: Array = []
+	for i in it.bonus.size():
+		fresh.append(roll_bonus())
+	it.bonus = fresh
+	hp = minf(hp, max_hp())
+	changed.emit()
+
+
+func weapon_price(lv: int) -> int:
+	return lv * lv * 3 + 40
+
+
+func buy_weapon(slot: int, lv: int) -> void:
+	var price := weapon_price(lv)
+	if gold < price or inventory.size() >= INV_SIZE:
+		return
+	gold -= price
+	var it := {"slot": slot, "lv": lv, "plus": 0, "bonus": [], "r": 0}
+	inventory.append(it)
+	message.emit("Satın aldın: " + item_name(it))
 	changed.emit()
 
 
@@ -538,6 +585,7 @@ func save_game() -> void:
 		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
 		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
 		"skill_lv": skill_lv, "skill_points": skill_points, "books": books, "soul_stones": soul_stones,
+		"gfx": gfx, "show_fps": show_fps, "switches": switches,
 		"group": group, "horse_lv": horse_lv, "horse_xp": horse_xp, "stamina": stamina, "hay": hay,
 		"quest_active": quest_active,
 	}
@@ -586,4 +634,7 @@ func load_game() -> void:
 	horse_xp = maxi(0, int(d.get("horse_xp", 0)))
 	stamina = clampf(float(d.get("stamina", 100.0)), 0.0, 100.0)
 	hay = maxi(0, int(d.get("hay", 0)))
+	gfx = clampi(int(d.get("gfx", 1)), 0, 3)
+	switches = maxi(0, int(d.get("switches", 0)))
+	show_fps = bool(d.get("show_fps", true))
 	soul_stones = maxi(0, int(d.get("soul_stones", 0)))

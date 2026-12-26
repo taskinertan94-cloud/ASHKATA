@@ -39,6 +39,7 @@ var parts := {}
 var is_quad := true
 var rig: Rig
 var metin := false
+var aggressive := false
 var wave_request := 0
 var next_wave := 0.75
 var runes: Node3D
@@ -50,6 +51,7 @@ func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
 	level = lv
 	boss = role == "boss"
 	elite = role == "elite"
+	aggressive = role == "elite" or role == "boss"
 	var model: String = mob[1]
 	if role == "metin":
 		build_metin(lv, difficulty)
@@ -177,7 +179,7 @@ func tick(dt: float, target: Vector3, player_dead: bool) -> float:
 	var aggro := 9.0 if boss else 7.0
 	if player_dead:
 		state = 2
-	elif state == 0 and dist < aggro:
+	elif state == 0 and dist < aggro and aggressive:
 		state = 1
 	elif state == 1 and (from_home > 16.0 or dist > 20.0):
 		state = 2

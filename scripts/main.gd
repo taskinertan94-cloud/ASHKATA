@@ -89,12 +89,102 @@ func _ready() -> void:
 	if Game.has_pet:
 		make_pet()
 	refresh_weapon()
+	apply_gfx()
 	load_region("town", "", true)
+
+
+## Grafik kalitesi: Düşük / Orta / Yüksek / Ultra
+func apply_gfx() -> void:
+	var g := Game.gfx
+	var vp := get_viewport()
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][g]
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = [0.6, 0.8, 1.0, 1.0][g]
+	sun.shadow_enabled = g > 0
+	sun.directional_shadow_max_distance = [25.0, 40.0, 55.0, 80.0][g]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096, 8192][g], true)
+	env.glow_enabled = g >= 1
+	env.fog_enabled = g >= 1
+	cam.far = [70.0, 110.0, 150.0, 220.0][g]
+
+
+var sword: Node3D
+var ambient: CPUParticles3D
+
+
+## Tek elli kılıç: şövalye modelindeki kılıcı suikastçının sağ eline takar.
+func attach_sword() -> void:
+	if sword or prig == null or not ResourceLoader.exists("res://assets/characters/knight.glb"):
+		return
+	var hand := prig.root.find_child("Knife", true, false)
+	var k := (load("res://assets/characters/knight.glb") as PackedScene).instantiate()
+	var src := k.find_child("1H_Sword", true, false)
+	if hand and src:
+		for c in hand.get_children():
+			if c is Node3D:
+				c.visible = false
+		sword = Node3D.new()
+		sword.name = "Kilic"
+		hand.add_child(sword)
+		for c in src.get_children():
+			sword.add_child(c.duplicate())
+	k.free()
+
+
+## Ortam parçacıkları: yaprak, polen, kar, kül, kıvılcım, ateş böceği.
+func make_ambient(kind: String) -> void:
+	if ambient:
+		ambient.queue_free()
+		ambient = null
+	if Game.gfx == 0:
+		return
+	var styles := {
+		"leaves": [Color("#c8a040"), 0.16, Vector3(0.6, -1.0, 0.3), 90],
+		"pollen": [Color("#f8f0c0"), 0.06, Vector3(0.2, -0.15, 0.1), 120],
+		"snow": [Color("#ffffff"), 0.1, Vector3(0.3, -1.4, 0.1), 260],
+		"ash": [Color("#8a8480"), 0.08, Vector3(0.2, -0.4, 0.1), 140],
+		"embers": [Color("#ff7a2a"), 0.07, Vector3(0.1, 1.0, 0.0), 120],
+		"fireflies": [Color("#c8a0ff"), 0.08, Vector3(0.0, 0.1, 0.0), 80],
+		"sand": [Color("#d8a070"), 0.05, Vector3(1.6, -0.1, 0.2), 160],
+		"dust": [Color("#c8b8a0"), 0.04, Vector3(0.05, -0.05, 0.0), 80],
+	}
+	var st: Array = styles.get(kind, styles["pollen"])
+	var p := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(st[1], st[1])
+	p.mesh = q
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_color = st[0]
+	if kind in ["embers", "fireflies"]:
+		m.emission_enabled = true
+		m.emission = st[0]
+		m.emission_energy_multiplier = 3.0
+	p.material_override = m
+	p.amount = int(int(st[3]) * (0.6 if Game.gfx == 1 else 1.0))
+	p.lifetime = 9.0
+	p.preprocess = 9.0
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(22, 6, 18)
+	p.direction = st[2]
+	p.spread = 25.0
+	p.gravity = st[2] * 0.15
+	p.initial_velocity_min = 0.3
+	p.initial_velocity_max = 0.9
+	if kind == "fireflies" or kind == "pollen":
+		p.angular_velocity_min = -40.0
+		p.angular_velocity_max = 40.0
+	add_child(p)
+	ambient = p
 
 
 func refresh_weapon() -> void:
 	if prig:
-		prig.show_parts(["Knife", "Knife_Offhand"], Game.weapon == 0)
+		attach_sword()
+		prig.show_parts(["Knife"], Game.weapon == 0)
+		prig.show_parts(["Knife_Offhand"], false)
 		prig.show_parts(["1H_Crossbow"], Game.weapon == 1)
 		prig.show_parts(["2H_Crossbow", "Throwable"], false)
 		return
@@ -151,6 +241,7 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	sun.light_color = e.sun
 	sun.light_energy = e.sun_e
 	env.fog_light_color = e.get("fog", e.bg)
+	make_ambient(info.get("ambient", "pollen"))
 	env.fog_density = 0.014 if info.get("dungeon", false) else 0.011
 	for i in info.camps.size():
 		for k in int(info.camps[i].n):
@@ -255,6 +346,8 @@ func _process(delta: float) -> void:
 	cam.position = cam.position.lerp(want, minf(1.0, dt * 6.0))
 	cam.look_at(cam.position - CAM_OFFSET + Vector3(0, 0.8, 0))
 	invuln = maxf(0.0, invuln - dt)
+	if ambient:
+		ambient.position = player.position + Vector3(0, 7, 0)
 	if shake > 0.0:
 		shake = maxf(0.0, shake - dt)
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
@@ -357,7 +450,7 @@ func try_attack(dt: float, moving: bool) -> bool:
 		atk_cd = 0.42
 		combo += 1
 		if prig:
-			prig.action(["attack", "attack2", "attack3"][combo % 3], 1.8, 0.75)
+			prig.action(["attack", "attack2", "attack3", "attack4"][combo % 4], 1.7, 0.75)
 		slash(player.position, player.rotation.y, Color("#e8f0ff"))
 		damage(target, Game.attack_power() * randf_range(0.9, 1.1))
 	else:
@@ -379,6 +472,10 @@ func damage(e: Enemy, amount: float, col: Color = Color.WHITE) -> void:
 		crit = true
 		stealth = 0.0
 	amount = roundf(amount)
+	if e.state == 0 and not e.metin:
+		for o in enemies:
+			if o != e and o.camp == e.camp and o.state == 0 and flat(o.position, e.position) < 9.0:
+				o.state = 1
 	e.take_hit(amount)
 	sparks(e.global_position + Vector3(0, e.height * 0.5, 0), Color("#ffd25a") if crit else Color("#ff6a4a"), 14 if crit else 8)
 	var push := e.position - player.position
@@ -416,18 +513,21 @@ func kill(e: Enemy) -> void:
 func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
 	if e.metin:
-		for k in (2 if randf() < 0.2 else 1):
-			drop(e.position, "book", {"s": Game.random_book()})
-		if randf() < 0.4:
-			drop(e.position, "item", Game.make_item(e.level, 2.0))
-		for k in 1 + randi() % 2:
-			if randf() < 0.5:
-				drop(e.position, "part")
-		if randf() < 0.15:
+		# Her metin: 1 Beceri Kitabı + 1 rastgele ek ödül
+		drop(e.position, "book", {"s": Game.random_book()})
+		var roll := randf()
+		if roll < 0.35:
 			drop(e.position, "scroll")
-		if randf() < 0.04 + e.level * 0.0005:
+		elif roll < 0.6:
+			drop(e.position, "item", Game.make_item(e.level, 2.0, [0, 1, 4, 5, 6, 7].pick_random()))
+		elif roll < 0.85:
+			drop(e.position, "part")
+		else:
+			drop(e.position, "potion")
+		if e.level >= 30 and randf() < 0.2:
+			drop(e.position, "switch")
+		if randf() < 0.03 + e.level * 0.0005:
 			drop(e.position, "soul")
-		drop(e.position, "potion")
 		return
 	if e.boss:
 		if randf() < 0.5:
@@ -485,8 +585,12 @@ func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
 			label = "Yükseltme Parçası"
 			lcol = Color("#5ac8ff")
 			Art.cyl(n, 0.0, 0.18, 0.45, Vector3.ZERO, lcol, 0.2, 2.0)
+		"switch":
+			label = "Efsun Değiştirme Kağıdı"
+			lcol = Color("#9ae0ff")
+			Art.cyl(n, 0.08, 0.08, 0.42, Vector3.ZERO, lcol, 0.6, 1.2).rotation.z = PI / 2
 		"scroll":
-			label = "Efsun Kağıdı"
+			label = "Efsun Ekleme Kağıdı"
 			lcol = Color("#f4ecd0")
 			Art.cyl(n, 0.08, 0.08, 0.42, Vector3.ZERO, lcol, 0.6, 0.8).rotation.z = PI / 2
 		_:
@@ -525,7 +629,10 @@ func update_loot(dt: float) -> void:
 				hud.floater(n.position + Vector3.UP, "+1 parça", Color("#5ac8ff"))
 			"scroll":
 				Game.scrolls += 1
-				Game.message.emit("Efsun kağıdı!")
+				Game.message.emit("Efsun Ekleme Kağıdı!")
+			"switch":
+				Game.switches += 1
+				Game.message.emit("Efsun Değiştirme Kağıdı!")
 			_:
 				Game.potions += 1
 				hud.floater(n.position + Vector3.UP, "+1 iksir", Color("#ff7a8a"))
@@ -697,6 +804,10 @@ func _on_action(id: String) -> void:
 			do_interact()
 		"pet_bought":
 			make_pet()
+		"gfx":
+			apply_gfx()
+			if region != "":
+				load_region(region, region)
 		_:
 			if id.begins_with("skill"):
 				cast(int(id.substr(5)))
