@@ -77,7 +77,7 @@ func run() -> void:
 	check(m.skill_cd[1] > 0 and m.skill_cd[2] > 0, "skiller kullanıldı (gölge adımı: %s)" % (m.skill_cd[0] > 0))
 	m._on_action("weapon")
 	await wait(0.1)
-	check(g.weapon == 1 and m.pmodel.bow.visible, "yaya geçti")
+	check(g.weapon == 1 and m.prig != null and m.prig.root.find_child("1H_Crossbow", true, false).visible, "yaya geçti (model)")
 	var e2 = m.enemies[min(3, m.enemies.size() - 1)]
 	m.player.position = e2.home + Vector3(7, 0, 0)
 	await wait(4.0)

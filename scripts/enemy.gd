@@ -2,11 +2,14 @@ class_name Enemy
 extends Node3D
 ## Canavar: bekler, oyuncuyu kovalar, hazırlanıp vurur, uzaklaşınca yuvasına döner.
 
-## Model başına temel değerler: can, saldırı, hız, boy
+## Model başına: can, saldırı, hız, can çubuğu yüksekliği, menzil
 const MODEL_STATS := {
-	"wolf": [1.0, 1.0, 4.4, 1.3], "boar": [1.35, 1.1, 3.8, 1.4], "bear": [2.1, 1.5, 3.2, 1.4],
-	"spider": [1.1, 1.2, 4.6, 0.9], "bandit": [1.25, 1.3, 3.5, 2.2], "skeleton": [1.2, 1.25, 3.6, 2.2],
-	"golem": [2.2, 1.4, 2.9, 2.2], "demon": [1.5, 1.5, 3.8, 2.4], "rogue": [1.3, 1.5, 4.2, 2.2],
+	"wolf": [1.0, 1.0, 4.6, 1.2, 1.6], "stag": [1.3, 1.1, 4.2, 1.8, 1.9], "bull": [1.6, 1.3, 3.8, 1.6, 2.0],
+	"spider": [1.1, 1.2, 4.4, 0.9, 1.7], "frog": [0.9, 1.0, 3.4, 0.8, 1.4], "rat": [0.8, 0.9, 4.8, 0.6, 1.2],
+	"snake": [1.0, 1.3, 3.2, 0.9, 1.6], "wasp": [0.8, 1.1, 5.0, 1.6, 1.4],
+	"rogue": [1.2, 1.4, 4.0, 2.1, 1.6], "barbarian": [1.5, 1.4, 3.6, 2.2, 1.8], "knight": [1.9, 1.3, 3.2, 2.3, 1.8],
+	"mage": [1.1, 1.6, 3.4, 2.2, 1.7], "skeleton_minion": [1.0, 1.1, 3.8, 1.7, 1.5], "skeleton_rogue": [1.1, 1.3, 4.2, 2.1, 1.6],
+	"skeleton_mage": [1.0, 1.5, 3.4, 2.1, 1.7], "skeleton_warrior": [1.6, 1.4, 3.4, 1.8, 1.7],
 }
 
 var kind := "Kurt"
@@ -34,6 +37,8 @@ var poison_dps := 0.0
 var flash := 0.0
 var parts := {}
 var is_quad := true
+var rig: Rig
+var attack_anim_played := false
 
 
 func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
@@ -42,9 +47,8 @@ func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
 	boss = role == "boss"
 	elite = role == "elite"
 	var model: String = mob[1]
-	var col := Color(mob[2])
 	var sz: float = mob[3]
-	var st: Array = MODEL_STATS[model]
+	var st: Array = MODEL_STATS.get(model, [1.0, 1.0, 4.0, 1.6, 1.6])
 	var hp_m: float = st[0]
 	var atk_m: float = st[1]
 	if role == "elite":
@@ -57,25 +61,16 @@ func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
 	hp = max_hp
 	atk = (6.0 + lv * 3.2) * atk_m * difficulty
 	speed = float(st[2]) * (0.95 if boss else 1.0)
-	height = float(st[3]) * (sz if model in ["wolf", "boar", "bear", "spider"] else sz * 1.0)
-	reach = 1.7 * sz if not boss else 3.2
+	height = float(st[3]) * sz
+	reach = float(st[4]) * sz if not boss else float(st[4]) * sz * 0.8
 	respawn_time = 120.0 if boss else 25.0
-	is_quad = model in ["wolf", "boar", "bear", "spider"]
-	match model:
-		"bandit":
-			parts = Models.bandit(self, col, sz)
-		"skeleton":
-			parts = Models.skeleton(self, col, sz)
-		"golem":
-			parts = Models.golem(self, col, sz)
-		"demon":
-			parts = Models.demon(self, col, sz)
-		"rogue":
-			parts = Models.rogue(self, col, sz)
-		_:
-			parts = Models.quadruped(self, col, sz, model)
+	var tint := Color(mob[2]) if String(mob[2]) != "" else Color.WHITE
+	rig = Assets.rig(model, self, tint, sz)
+	if rig == null:
+		parts = Models.quadruped(self, tint, sz, "wolf")
 	if boss:
-		Art.cyl(self, 1.9, 1.9, 0.04, Vector3(0, 0.05, 0), Color("#a0262f"), 0.8, 1.2)
+		var ring := Art.cyl(self, 1.2 * sz, 1.2 * sz, 0.04, Vector3(0, 0.05, 0), Color("#a0262f"), 0.8, 1.6)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	wander = home
 
 
@@ -92,13 +87,21 @@ func take_hit(amount: float) -> void:
 	flash = 0.12
 	if state == 0:
 		state = 1
+	if rig and windup <= 0.0 and not boss and hp > 0.0 and randf() < 0.5:
+		rig.action("hit", 1.4, 0.6)
 
 
 func die() -> void:
 	dead = true
 	var tw := create_tween()
-	tw.tween_property(self, "rotation:z", PI / 2, 0.35)
-	tw.parallel().tween_property(self, "position:y", -0.3, 0.6)
+	if rig and rig.has("death"):
+		rig.lock = 0.0
+		rig.action("death", 1.0, 2.0)
+		tw.tween_interval(1.6)
+		tw.tween_property(self, "position:y", -1.2, 1.2)
+	else:
+		tw.tween_property(self, "rotation:z", PI / 2, 0.35)
+		tw.parallel().tween_property(self, "position:y", -0.3, 0.6)
 	tw.tween_callback(queue_free)
 
 
@@ -125,6 +128,8 @@ func tick(dt: float, target: Vector3, player_dead: bool) -> float:
 		state = 2
 	var moving := false
 	var lunge := 0.0
+	if rig:
+		rig.tick(dt)
 	if windup > 0.0:
 		windup -= dt
 		lunge = 1.0 - windup / 0.55
@@ -139,6 +144,8 @@ func tick(dt: float, target: Vector3, player_dead: bool) -> float:
 			moving = true
 		elif attack_cd <= 0.0:
 			windup = 0.55
+			if rig:
+				rig.action("attack", 1.1, 1.0)
 	elif state == 2:
 		var back := home - position
 		back.y = 0
@@ -160,11 +167,14 @@ func tick(dt: float, target: Vector3, player_dead: bool) -> float:
 			step_to(w, speed * 0.35, dt)
 			moving = true
 	phase += dt * (10.0 if moving else 0.0)
-	if is_quad:
+	if rig:
+		if moving:
+			rig.loop("run" if state != 0 else "walk", 1.0)
+		else:
+			rig.loop("idle")
+	elif not parts.is_empty():
 		Models.animate_quad(parts, phase, 1.0 if moving else 0.0, lunge)
-	else:
-		Models.animate_humanoid(parts, phase, 1.0 if moving else 0.0, lunge)
-	scale = Vector3.ONE * (1.08 if flash > 0.0 else 1.0)
+	scale = Vector3.ONE * (1.06 if flash > 0.0 else 1.0)
 	return dealt
 
 

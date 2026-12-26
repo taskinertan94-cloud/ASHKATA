@@ -10,6 +10,10 @@ const SLOTS := ["Kask", "Zırh", "Hançer", "Yay", "Ayakkabı", "Bilezik", "Küp
 const BONUS_NAMES := ["Saldırı %", "Can %", "Kritik %", "XP %", "Can çalma", "Hız %"]
 const BONUS_RANGE := [[2, 10], [2, 10], [1, 6], [2, 8], [1, 5], [2, 6]]
 const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
+const RARITY_NAMES := ["Sıradan", "Büyülü", "Nadir", "Efsanevi"]
+const RARITY_COLORS := ["#e8e4d8", "#6aa8ff", "#ffd94a", "#ff8a2a"]
+const RARITY_MULT := [1.0, 1.05, 1.15, 1.35]
+const SKILL_COST := [15.0, 25.0, 30.0]
 const POTION_PRICE := 15
 const PET_PRICE := 300
 
@@ -35,6 +39,7 @@ var quest_i := 0
 var quest_count := 0
 var quest_active := false
 var hp := 100.0
+var mana := 100.0
 var QUESTS: Array = []
 
 
@@ -45,6 +50,7 @@ func _ready() -> void:
 		equipped["2"] = {"slot": 2, "lv": 1, "plus": 0, "bonus": []}
 		equipped["3"] = {"slot": 3, "lv": 1, "plus": 0, "bonus": []}
 	hp = max_hp()
+	mana = max_mana()
 
 
 # ---------- Seviye ----------
@@ -67,6 +73,7 @@ func add_xp(amount: int) -> int:
 		gained += 1
 	if gained > 0:
 		hp = max_hp()
+		mana = max_mana()
 		message.emit("Seviye %d!" % level)
 	changed.emit()
 	return gained
@@ -88,7 +95,7 @@ func is_active(slot: int) -> bool:
 
 
 func item_stats(it: Dictionary) -> Dictionary:
-	var m := 1.0 + 0.12 * float(it.plus)
+	var m := (1.0 + 0.12 * float(it.plus)) * float(RARITY_MULT[int(it.get("r", 0))])
 	var lv := float(it.lv)
 	match int(it.slot):
 		0: return {"atk": 0.0, "hp": (lv * 6.0 + 10.0) * m}
@@ -129,6 +136,10 @@ func max_hp() -> float:
 	return (100.0 + (level - 1) * 18.0 + gear("hp")) * (1.0 + bonus(1) / 100.0)
 
 
+func max_mana() -> float:
+	return 100.0 + (level - 1) * 4.0
+
+
 func crit_chance() -> float:
 	return 5.0 + bonus(2)
 
@@ -139,12 +150,24 @@ func heal(amount: float) -> void:
 
 # ---------- Eşyalar ----------
 
-func make_item(lv: int) -> Dictionary:
-	return {"slot": randi() % SLOTS.size(), "lv": clampi(lv, 1, MAX_LEVEL), "plus": 0, "bonus": []}
+func make_item(lv: int, luck: float = 1.0) -> Dictionary:
+	var roll := randf() / luck
+	var r := 3 if roll < 0.01 else (2 if roll < 0.08 else (1 if roll < 0.3 else 0))
+	var it := {"slot": randi() % SLOTS.size(), "lv": clampi(lv, 1, MAX_LEVEL), "plus": 0, "bonus": [], "r": r}
+	var count: int = [0, 1, randi_range(2, 3), 4][r]
+	for i in count:
+		it.bonus.append(roll_bonus())
+	return it
+
+
+func rarity_color(it: Dictionary) -> Color:
+	return Color(RARITY_COLORS[int(it.get("r", 0))])
 
 
 func item_name(it: Dictionary) -> String:
-	return "%s Sv%d +%d" % [SLOTS[int(it.slot)], int(it.lv), int(it.plus)]
+	var r := int(it.get("r", 0))
+	var prefix: String = "" if r == 0 else RARITY_NAMES[r] + " "
+	return "%s%s Sv%d +%d" % [prefix, SLOTS[int(it.slot)], int(it.lv), int(it.plus)]
 
 
 func item_desc(it: Dictionary) -> String:
@@ -174,7 +197,7 @@ func equip(index: int) -> void:
 
 
 func sell_price(it: Dictionary) -> int:
-	return int(it.lv) * 4 + int(it.plus) * 10 + it.bonus.size() * 15
+	return int((int(it.lv) * 4 + int(it.plus) * 10 + it.bonus.size() * 15) * (1 + int(it.get("r", 0))))
 
 
 func sell(index: int) -> void:

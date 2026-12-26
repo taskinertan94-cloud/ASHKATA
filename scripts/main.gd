@@ -7,6 +7,9 @@ const CAM_OFFSET := Vector3(0, 9.5, 7.5)
 var world: Node3D
 var player: Node3D
 var pmodel := {}
+var prig: Rig
+var pet_rig: Rig
+var combo := 0
 var pet: Node3D
 var pet_model := {}
 var hud: HUD
@@ -48,6 +51,18 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.1
+	env.glow_enabled = true
+	env.glow_intensity = 0.4
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 0.9
+	env.fog_enabled = true
+	env.fog_density = 0.012
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 1.12
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -55,7 +70,9 @@ func _ready() -> void:
 	add_child(world)
 	player = Node3D.new()
 	add_child(player)
-	pmodel = Models.assassin(player)
+	prig = Assets.rig("rogue_hooded", player)
+	if prig == null:
+		pmodel = Models.assassin(player)
 	hud = HUD.new()
 	add_child(hud)
 	hud.camera = cam
@@ -69,6 +86,11 @@ func _ready() -> void:
 
 
 func refresh_weapon() -> void:
+	if prig:
+		prig.show_parts(["Knife", "Knife_Offhand"], Game.weapon == 0)
+		prig.show_parts(["1H_Crossbow"], Game.weapon == 1)
+		prig.show_parts(["2H_Crossbow", "Throwable"], false)
+		return
 	for d in pmodel.daggers:
 		d.visible = Game.weapon == 0
 	pmodel.bow.visible = Game.weapon == 1
@@ -79,7 +101,9 @@ func make_pet() -> void:
 		return
 	pet = Node3D.new()
 	add_child(pet)
-	pet_model = Models.fox(pet)
+	pet_rig = Assets.rig("fox", pet)
+	if pet_rig == null:
+		pet_model = Models.fox(pet)
 	pet.position = player.position + Vector3(1.2, 0, 1.2)
 
 
@@ -119,6 +143,8 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	env.ambient_light_energy = e.amb_e
 	sun.light_color = e.sun
 	sun.light_energy = e.sun_e
+	env.fog_light_color = e.get("fog", e.bg)
+	env.fog_density = 0.014 if info.get("dungeon", false) else 0.011
 	for i in info.camps.size():
 		for k in int(info.camps[i].n):
 			spawn_enemy(i)
@@ -127,6 +153,8 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	cam.position = player.position + CAM_OFFSET
 	cam.look_at(player.position + Vector3(0, 0.8, 0))
 	hud.set_region(info.title)
+	hud.map_info = info
+	hud.player_ref = player
 	Game.save_game()
 	if not instant:
 		await hud.fade(0.0)
@@ -178,7 +206,16 @@ func _process(delta: float) -> void:
 	if attacking:
 		approached = try_attack(dt, moving)
 	walk_phase += dt * 11.0 if (moving or approached) else 0.0
-	Models.animate_humanoid(pmodel, walk_phase, 1.0 if (moving or approached) else 0.0, attack_anim)
+	if prig:
+		prig.tick(dt)
+		if not dead:
+			if moving or approached:
+				prig.loop("run", 1.15)
+			else:
+				prig.loop("idle")
+	else:
+		Models.animate_humanoid(pmodel, walk_phase, 1.0 if (moving or approached) else 0.0, attack_anim)
+	Game.mana = minf(Game.max_mana(), Game.mana + (25.0 if info.get("safe", false) else 5.0) * dt)
 	update_enemies(dt)
 	update_arrows(dt)
 	update_loot(dt)
@@ -281,10 +318,15 @@ func try_attack(dt: float, moving: bool) -> bool:
 	attack_anim = 1.0
 	if Game.weapon == 0:
 		atk_cd = 0.42
+		combo += 1
+		if prig:
+			prig.action(["attack", "attack2", "attack3"][combo % 3], 1.8, 0.75)
 		slash(player.position, player.rotation.y, Color("#e8f0ff"))
 		damage(target, Game.attack_power() * randf_range(0.9, 1.1))
 	else:
 		atk_cd = 0.75
+		if prig:
+			prig.action("shoot", 1.7, 0.75)
 		shoot(target, Game.attack_power() * 0.85)
 	return false
 
@@ -318,7 +360,7 @@ func kill(e: Enemy) -> void:
 	enemies.erase(e)
 	if target == e:
 		target = null
-	Game.gold += e.gold_reward()
+	drop(e.position, "gold", {"n": e.gold_reward()})
 	Game.quest_kill(e.kind)
 	Game.add_xp(e.xp_reward())
 	drop_rewards(e)
@@ -329,9 +371,9 @@ func kill(e: Enemy) -> void:
 
 func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
-	var item_chance := 0.6 if e.boss else (0.024 if dungeon else 0.012)
+	var item_chance := 0.6 if e.boss else (0.03 if dungeon else 0.015) * (2.0 if e.elite else 1.0)
 	if randf() < item_chance:
-		drop(e.position, "item", Game.make_item(e.level))
+		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
 	if dungeon:
 		if e.boss:
 			for i in 3 + randi() % 3:
@@ -351,15 +393,35 @@ func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
 	var n := Node3D.new()
 	world.add_child(n)
 	n.position = pos + Vector3(randf_range(-1, 1), 0.4, randf_range(-1, 1))
+	var label := ""
+	var lcol := Color("#e8e4d8")
 	match kind:
 		"item":
-			Art.box(n, Vector3(0.35, 0.35, 0.35), Vector3.ZERO, Color("#ffcf4a"), 0.3, 0.6, 1.6)
+			lcol = Game.rarity_color(item)
+			label = Game.item_name(item)
+			Art.box(n, Vector3(0.32, 0.32, 0.32), Vector3.ZERO, lcol, 0.3, 0.6, 1.8)
+			var beam := Art.cyl(n, 0.05, 0.05, 3.0, Vector3(0, 1.5, 0), lcol, 0.5, 2.0)
+			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			beam.visible = int(item.get("r", 0)) >= 2
+		"gold":
+			lcol = Color("#ffd25a")
+			label = "%d Altın" % int(item.n)
+			for k in 3:
+				Art.cyl(n, 0.12, 0.12, 0.04, Vector3(randf_range(-0.15, 0.15), -0.3 + k * 0.05, randf_range(-0.15, 0.15)), lcol, 0.3, 1.2)
 		"part":
-			Art.cyl(n, 0.0, 0.18, 0.45, Vector3.ZERO, Color("#5ac8ff"), 0.2, 2.0)
+			label = "Yükseltme Parçası"
+			lcol = Color("#5ac8ff")
+			Art.cyl(n, 0.0, 0.18, 0.45, Vector3.ZERO, lcol, 0.2, 2.0)
 		"scroll":
-			Art.cyl(n, 0.08, 0.08, 0.42, Vector3.ZERO, Color("#f4ecd0"), 0.6, 0.8).rotation.z = PI / 2
+			label = "Efsun Kağıdı"
+			lcol = Color("#f4ecd0")
+			Art.cyl(n, 0.08, 0.08, 0.42, Vector3.ZERO, lcol, 0.6, 0.8).rotation.z = PI / 2
 		_:
+			label = "İksir"
+			lcol = Color("#ff7a8a")
 			Art.ball(n, 0.16, Vector3.ZERO, Color("#e0455a"), -1.0, 1.2)
+	var tag := Art.label(n, label, Vector3(0, 0.9, 0), 30, lcol)
+	tag.outline_modulate = Color(0, 0, 0, 0.9)
 	loots.append({"node": n, "kind": kind, "item": item})
 
 
@@ -376,6 +438,9 @@ func update_loot(dt: float) -> void:
 					continue
 				Game.inventory.append(l.item)
 				Game.message.emit("Eşya: " + Game.item_name(l.item))
+			"gold":
+				Game.gold += int(l.item.n)
+				hud.floater(n.position + Vector3.UP, "+%d altın" % int(l.item.n), Color("#ffd25a"))
 			"part":
 				Game.parts += 1
 				hud.floater(n.position + Vector3.UP, "+1 parça", Color("#5ac8ff"))
@@ -440,6 +505,8 @@ func hurt(amount: float) -> void:
 		return
 	shake = maxf(shake, 0.12)
 	Game.hp -= amount
+	if prig and prig.lock <= 0.0 and randf() < 0.3:
+		prig.action("hit", 1.6, 0.5)
 	hud.floater(player.position + Vector3(0, 2.2, 0), "-%d" % int(amount), Color("#ff5a5a"))
 	if Game.hp <= 0.0:
 		die()
@@ -450,20 +517,27 @@ func die() -> void:
 	Game.hp = 0.0
 	Game.death_penalty()
 	hud.release_touches()
-	var body: Node3D = pmodel.body
-	body.rotation.x = -PI / 2
-	body.position.y = 0.25
+	if prig:
+		prig.lock = 0.0
+		prig.action("death", 1.0, 99.0)
+	else:
+		pmodel.body.rotation.x = -PI / 2
 	var here := region
 	for i in range(5, 0, -1):
 		hud.show_death("Öldün\n%d saniye sonra dirileceksin" % i)
 		await get_tree().create_timer(1.0).timeout
 	hud.show_death("")
-	body.rotation.x = 0.0
+	if prig:
+		prig.lock = 0.0
+		prig.loop("idle")
+	else:
+		pmodel.body.rotation.x = 0.0
 	if region != here:
 		return
 	dead = false
 	invuln = 2.5
 	Game.hp = Game.max_hp() * 0.5
+	Game.mana = Game.max_mana() * 0.5
 	effect(player.position, Color("#fff2a8"), 2.2)
 	Game.message.emit("Dirildin")
 
@@ -479,7 +553,10 @@ func update_pet(dt: float) -> void:
 		pet.rotation.y = lerp_angle(pet.rotation.y, atan2(v.x, v.z), 0.2)
 	if v.length() > 15.0:
 		pet.position = player.position + Vector3(1, 0, 1)
-	Models.animate_quad(pet_model, walk_phase * 1.3, 1.0 if moving else 0.0)
+	if pet_rig:
+		pet_rig.loop("run" if moving else "idle", 1.2)
+	else:
+		Models.animate_quad(pet_model, walk_phase * 1.3, 1.0 if moving else 0.0)
 
 
 func update_interact() -> void:
@@ -537,6 +614,10 @@ func skill_ready(i: int) -> bool:
 	if info.get("safe", false):
 		Game.message.emit("Köyde savaşamazsın")
 		return false
+	if Game.mana < Game.SKILL_COST[i]:
+		Game.message.emit("Ruh gücün yetersiz")
+		return false
+	Game.mana -= Game.SKILL_COST[i]
 	return true
 
 
@@ -556,6 +637,8 @@ func skill_shadow_step() -> void:
 		return
 	skill_cd[0] = SKILL_CD[0]
 	skill_heal()
+	if prig:
+		prig.action("dash", 1.8, 0.6)
 	var dir := (target.position - player.position)
 	dir.y = 0
 	var dest := push_out(target.position - dir.normalized() * 1.3)
@@ -574,6 +657,8 @@ func skill_storm() -> void:
 	skill_cd[1] = SKILL_CD[1]
 	skill_heal()
 	attack_anim = 1.0
+	if prig:
+		prig.action("spin" if Game.weapon == 0 else "shoot", 1.5, 0.8)
 	shake = 0.2
 	if Game.weapon == 0:
 		effect(player.position, Color("#dfe6ee"), 3.6)
@@ -595,6 +680,8 @@ func skill_poison() -> void:
 		return
 	skill_cd[2] = SKILL_CD[2]
 	skill_heal()
+	if prig:
+		prig.action("cast", 1.3, 0.8)
 	sparks(player.position + Vector3(0, 0.5, 0), Color("#7ddc4a"), 24, 5.0)
 	effect(player.position, Color("#7ddc4a"), 5.5)
 	for e in enemies:

@@ -21,4 +21,4 @@ Sol: joystick. Sağ: VUR (basılı tut), 3 yetenek, iksir, etkileşim. Masaüst�
 - `main` dalına her gönderimde GitHub Actions test eder ve sitede yayınlar
 
 ## Sıradaki
-Telefonda test → düzeltmeler → Sv 10-20 bölgesi → çevrimdışı kurulum (PWA) → daha iyi modeller
+Gerçek fotoğraf dokuları (Poly Haven) → bölgelere özel harita şekilleri → çevrimdışı kurulum (PWA)

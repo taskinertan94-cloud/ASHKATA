@@ -39,6 +39,9 @@ var panel_box: VBoxContainer
 var panel_title: Label
 var msg_t := 0.0
 var death_label: Label
+var player_ref: Node3D
+var map_info: Dictionary = {}
+var tex := {}
 var current_menu := ""
 
 
@@ -49,31 +52,49 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_theme()
 	add_child(root)
+	for n in ["orb_red", "orb_blue", "orb_empty", "frame_orb", "frame_skill", "icon_attack", "icon_shadow", "icon_storm", "icon_rain", "icon_poison", "icon_potion", "icon_talk"]:
+		var path := "res://assets/ui/%s.png" % n
+		tex[n] = load(path) if ResourceLoader.exists(path) else null
+	var vignette := ColorRect.new()
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Shader.new()
+	vs.code = "shader_type canvas_item; void fragment(){ vec2 d = UV - 0.5; float v = smoothstep(0.35, 0.85, length(d * vec2(1.2, 1.0))); COLOR = vec4(0.0, 0.0, 0.0, v * 0.55); }"
+	var vm := ShaderMaterial.new()
+	vm.shader = vs
+	vignette.material = vm
+	root.add_child(vignette)
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(_draw_overlay)
 	root.add_child(overlay)
-	var top := PanelContainer.new()
-	top.position = Vector2(10, 8)
-	top.custom_minimum_size = Vector2(250, 0)
+	var top := VBoxContainer.new()
+	top.position = Vector2(178, 12)
+	top.custom_minimum_size = Vector2(220, 0)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(top)
-	var col := VBoxContainer.new()
+	var col := top
 	col.add_theme_constant_override("separation", 3)
-	top.add_child(col)
 	stats = Label.new()
+	stats.add_theme_constant_override("outline_size", 5)
+	stats.add_theme_font_size_override("font_size", 15)
 	col.add_child(stats)
 	hp_bar = bar(Color("#b8323a"))
-	col.add_child(hp_bar)
 	xp_bar = bar(Color("#c9a043"))
 	xp_bar.custom_minimum_size.y = 7
 	col.add_child(xp_bar)
 	res_label = Label.new()
 	res_label.add_theme_font_size_override("font_size", 13)
+	res_label.add_theme_constant_override("outline_size", 4)
 	col.add_child(res_label)
 	quest_label = Label.new()
-	quest_label.position = Vector2(14, 118)
+	quest_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	quest_label.offset_left = -330
+	quest_label.offset_right = -10
+	quest_label.offset_top = 196
+	quest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	quest_label.add_theme_font_size_override("font_size", 13)
 	quest_label.add_theme_color_override("font_color", Color("#ffe08a"))
 	quest_label.add_theme_constant_override("outline_size", 4)
@@ -95,8 +116,8 @@ func _ready() -> void:
 	root.add_child(msg_label)
 	var right := HBoxContainer.new()
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	right.offset_left = -270
-	right.offset_right = -10
+	right.offset_left = -420
+	right.offset_right = -150
 	right.offset_top = 8
 	right.offset_bottom = 52
 	right.alignment = BoxContainer.ALIGNMENT_END
@@ -187,7 +208,7 @@ func refresh() -> void:
 func _process(delta: float) -> void:
 	hp_bar.max_value = Game.max_hp()
 	hp_bar.value = Game.hp
-	stats.text = "SUİKASTÇI  Sv %d   Can %d/%d" % [Game.level, int(Game.hp), int(Game.max_hp())]
+	stats.text = "SUİKASTÇI  •  Seviye %d" % Game.level
 	if msg_t > 0.0:
 		msg_t -= delta
 		msg_label.modulate.a = clampf(msg_t, 0.0, 1.0)
@@ -314,46 +335,105 @@ func _draw_overlay() -> void:
 	if menu_open:
 		return
 	var s := overlay.size
-	var base := joy_origin if joy_index >= 0 else Vector2(130, s.y - 120)
+	var base := joy_origin if joy_index >= 0 else Vector2(130, s.y - 110)
 	overlay.draw_circle(base, 64, Color(0, 0, 0, 0.28))
 	overlay.draw_arc(base, 64, 0, TAU, 40, Color(GOLD, 0.6), 2.0)
 	var knob := base + joy_vector * 64.0
 	overlay.draw_circle(knob, 26, Color(GOLD, 0.55))
+	draw_orb(Vector2(62, 64), 50.0, "orb_red", Game.hp / maxf(1.0, Game.max_hp()), "%d" % int(Game.hp))
+	draw_orb(Vector2(140, 92), 30.0, "orb_blue", Game.mana / maxf(1.0, Game.max_mana()), "%d" % int(Game.mana))
+	draw_minimap(Vector2(s.x - 74, 76), 62.0)
 	var d := layout()
+	var icons := {"attack": "icon_attack", "skill0": "icon_shadow", "skill1": "icon_storm" if Game.weapon == 0 else "icon_rain", "skill2": "icon_poison", "potion": "icon_potion", "interact": "icon_talk"}
 	for id in d:
 		var c: Vector2 = d[id][0]
 		var r: float = d[id][1]
-		var fill := Color(0.08, 0.06, 0.1, 0.62)
-		if id == "attack" and attack_held:
-			fill = Color(0.35, 0.12, 0.14, 0.8)
-		overlay.draw_circle(c, r, fill)
-		overlay.draw_arc(c, r, 0, TAU, 40, GOLD, 2.5)
+		var ic: Texture2D = tex.get(icons.get(id, ""))
+		if ic:
+			overlay.draw_texture_rect(ic, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(1, 1, 1, 0.95) if not (id == "attack" and attack_held) else Color(1.3, 1.1, 1.1))
+		else:
+			overlay.draw_circle(c, r, Color(0.08, 0.06, 0.1, 0.62))
+		var fr: Texture2D = tex.get("frame_skill")
+		if fr:
+			overlay.draw_texture_rect(fr, Rect2(c - Vector2(r, r) * 1.08, Vector2(r, r) * 2.16), false)
+		else:
+			overlay.draw_arc(c, r, 0, TAU, 40, GOLD, 2.5)
 		var txt := ""
-		var size := 14
-		match id:
-			"attack":
-				txt = "VUR"
+		var size := 12
+		if id.begins_with("skill"):
+			var i := int(id.substr(5))
+			var lack: bool = Game.mana < Game.SKILL_COST[i]
+			if cooldowns[i] > 0.0 or lack:
+				overlay.draw_circle(c, r * 0.86, Color(0, 0, 0, 0.6))
+			if cooldowns[i] > 0.0:
+				overlay.draw_arc(c, r * 0.9, -PI / 2, -PI / 2 + TAU * (cooldowns[i] / cooldown_max[i]), 32, Color("#7fe8ff"), 4.0)
+				txt = str(ceili(cooldowns[i]))
 				size = 22
-			"potion":
-				txt = "İksir\n%d" % Game.potions
-				size = 12
-			"interact":
-				txt = interact_text
-				size = 13
-			_:
-				var i := int(id.substr(5))
-				txt = skill_names[i]
-				size = 12
-				if cooldowns[i] > 0.0:
-					overlay.draw_circle(c, r - 2, Color(0, 0, 0, 0.55))
-					overlay.draw_arc(c, r - 3, -PI / 2, -PI / 2 + TAU * (cooldowns[i] / cooldown_max[i]), 32, Color("#7fe8ff"), 4.0)
-					txt = str(ceili(cooldowns[i]))
-					size = 20
-		var lines := txt.split("\n")
-		var y := c.y - (lines.size() - 1) * size * 0.55 + size * 0.35
-		for line in lines:
-			overlay.draw_string(font, Vector2(c.x - r, y), line, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, INK)
-			y += size * 1.1
+		elif id == "potion":
+			txt = str(Game.potions)
+			size = 14
+		elif id == "interact":
+			overlay.draw_string_outline(font, c + Vector2(-70, r + 16), interact_text, HORIZONTAL_ALIGNMENT_CENTER, 140, 14, 5, Color.BLACK)
+			overlay.draw_string(font, c + Vector2(-70, r + 16), interact_text, HORIZONTAL_ALIGNMENT_CENTER, 140, 14, Color("#ffe08a"))
+		if txt != "":
+			var pos := c + Vector2(-r, size * 0.35) if id != "potion" else c + Vector2(-r, r * 0.95)
+			overlay.draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, 5, Color.BLACK)
+			overlay.draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, INK)
+
+
+func draw_orb(c: Vector2, r: float, kind: String, f: float, label: String) -> void:
+	f = clampf(f, 0.0, 1.0)
+	var rect := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+	var empty: Texture2D = tex.get("orb_empty")
+	var full: Texture2D = tex.get(kind)
+	if empty and full:
+		overlay.draw_texture_rect(empty, rect, false)
+		var h := 256.0
+		overlay.draw_texture_rect_region(full, Rect2(rect.position.x, rect.position.y + (1.0 - f) * rect.size.y, rect.size.x, f * rect.size.y), Rect2(0, (1.0 - f) * h, 256, f * h))
+	else:
+		overlay.draw_circle(c, r, Color(0.6, 0.1, 0.1) if kind == "orb_red" else Color(0.1, 0.2, 0.7))
+	var fr: Texture2D = tex.get("frame_orb")
+	if fr:
+		overlay.draw_texture_rect(fr, Rect2(c - Vector2(r, r) * 1.12, Vector2(r, r) * 2.24), false)
+	var font := ThemeDB.fallback_font
+	var size := 16 if r > 40 else 12
+	overlay.draw_string_outline(font, c + Vector2(-r, size * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, 5, Color.BLACK)
+	overlay.draw_string(font, c + Vector2(-r, size * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, INK)
+
+
+func draw_minimap(c: Vector2, r: float) -> void:
+	overlay.draw_circle(c, r, Color(0.04, 0.035, 0.05, 0.78))
+	if player_ref == null or map_info.is_empty():
+		return
+	var k := r / 34.0
+	var pp := player_ref.position
+	var to_map := func(w: Vector3) -> Vector2:
+		return c + Vector2(w.x - pp.x, w.z - pp.z) * k
+	var b: Rect2 = map_info.get("bounds", Rect2())
+	var corners := [Vector3(b.position.x, 0, b.position.y), Vector3(b.end.x, 0, b.position.y), Vector3(b.end.x, 0, b.end.y), Vector3(b.position.x, 0, b.end.y)]
+	for i in 4:
+		var p1: Vector2 = to_map.call(corners[i])
+		var p2: Vector2 = to_map.call(corners[(i + 1) % 4])
+		if p1.distance_to(c) < r and p2.distance_to(c) < r:
+			overlay.draw_line(p1, p2, Color(GOLD, 0.4), 1.5)
+	for n in map_info.get("npcs", []):
+		var mp: Vector2 = to_map.call(n.pos)
+		if mp.distance_to(c) < r - 4:
+			var act: String = n.act
+			overlay.draw_circle(mp, 4.0, Color("#7fe8ff") if act.begins_with("to_") or act == "map" else Color("#ffd94a"))
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			var mp: Vector2 = to_map.call(e.position)
+			if mp.distance_to(c) < r - 3:
+				overlay.draw_circle(mp, 4.5 if e.boss else 2.5, Color("#ff4a3a") if not e.boss else Color("#ff9a2a"))
+	var yaw := player_ref.rotation.y
+	var fwd := Vector2(sin(yaw), cos(yaw))
+	var side := Vector2(fwd.y, -fwd.x)
+	overlay.draw_colored_polygon(PackedVector2Array([c + fwd * 7.0, c - fwd * 4.0 + side * 4.0, c - fwd * 4.0 - side * 4.0]), Color.WHITE)
+	overlay.draw_arc(c, r, 0, TAU, 48, GOLD, 3.0)
+	var fr: Texture2D = tex.get("frame_orb")
+	if fr:
+		overlay.draw_texture_rect(fr, Rect2(c - Vector2(r, r) * 1.1, Vector2(r, r) * 2.2), false)
 
 
 # ---------- Menüler ----------
