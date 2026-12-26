@@ -46,6 +46,9 @@ var tex := {}
 var sel := {}
 var skill_btn: Button
 var fps_label: Label
+var detector_text := ""
+var quest_main: Button
+var quest_side: Button
 var current_menu := ""
 
 
@@ -56,7 +59,7 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_theme()
 	add_child(root)
-	for n in ["item_7", "item_hay", "icon_stealth", "icon_multi", "icon_fire", "icon_step", "icon_horse", "item_0", "item_1", "item_2", "item_3", "item_4", "item_5", "item_6", "item_potion", "item_part", "item_scroll", "item_book", "item_soul", "orb_red", "orb_blue", "orb_empty", "frame_orb", "frame_skill", "icon_attack", "icon_shadow", "icon_storm", "icon_rain", "icon_poison", "icon_potion", "icon_talk"]:
+	for n in ["icon_radar", "item_7", "item_hay", "icon_stealth", "icon_multi", "icon_fire", "icon_step", "icon_horse", "item_0", "item_1", "item_2", "item_3", "item_4", "item_5", "item_6", "item_potion", "item_part", "item_scroll", "item_book", "item_soul", "orb_red", "orb_blue", "orb_empty", "frame_orb", "frame_skill", "icon_attack", "icon_shadow", "icon_storm", "icon_rain", "icon_poison", "icon_potion", "icon_talk"]:
 		var path := "res://assets/ui/%s.png" % n
 		tex[n] = load(path) if ResourceLoader.exists(path) else null
 	var vignette := ColorRect.new()
@@ -93,16 +96,19 @@ func _ready() -> void:
 	res_label.add_theme_constant_override("outline_size", 4)
 	col.add_child(res_label)
 	quest_label = Label.new()
-	quest_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	quest_label.offset_left = -330
-	quest_label.offset_right = -10
-	quest_label.offset_top = 196
-	quest_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	quest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quest_label.add_theme_font_size_override("font_size", 13)
-	quest_label.add_theme_color_override("font_color", Color("#ffe08a"))
-	quest_label.add_theme_constant_override("outline_size", 4)
-	root.add_child(quest_label)
+	var qbox := VBoxContainer.new()
+	qbox.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	qbox.offset_left = -340
+	qbox.offset_right = -10
+	qbox.offset_top = 196
+	qbox.add_theme_constant_override("separation", 4)
+	root.add_child(qbox)
+	quest_main = quest_button(qbox, func():
+		if Game.quest_done(): Game.claim_main()
+		else: open_quest())
+	quest_side = quest_button(qbox, func():
+		if Game.side_done(): Game.claim_side()
+		else: show_message(Game.side_text()))
 	region_label = Label.new()
 	region_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	region_label.offset_top = 10
@@ -170,6 +176,20 @@ func _ready() -> void:
 	refresh()
 
 
+func quest_button(parent: Control, fn: Callable) -> Button:
+	var b := Button.new()
+	b.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_color_override("font_color", Color("#ffe08a"))
+	b.add_theme_constant_override("outline_size", 5)
+	b.add_theme_color_override("font_outline_color", Color.BLACK)
+	b.pressed.connect(fn)
+	parent.add_child(b)
+	return b
+
+
 func make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 16
@@ -221,7 +241,17 @@ func refresh() -> void:
 	weapon_btn.text = "Kılıç" if Game.weapon == 0 else "Yay"
 	skill_btn.text = "Beceri" + (" (%d)" % Game.skill_points if Game.skill_points > 0 else "")
 	skill_btn.add_theme_color_override("font_color", Color("#ffe08a") if Game.skill_points > 0 else INK)
-	quest_label.text = "Görev: " + Game.quest_text()
+	quest_main.text = Game.quest_text()
+	quest_side.text = "Yan görev: " + Game.side_text()
+	for qb in [[quest_main, Game.quest_done()], [quest_side, Game.side_done()]]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.1, 0.25, 0.1, 0.85) if qb[1] else Color(0.05, 0.04, 0.06, 0.6)
+		st.border_color = Color("#7ddc6a") if qb[1] else Color(GOLD, 0.5)
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(6)
+		st.set_content_margin_all(6)
+		for k in ["normal", "hover", "pressed"]:
+			qb[0].add_theme_stylebox_override(k, st)
 	if menu_open and current_menu != "":
 		call(current_menu)
 
@@ -277,6 +307,7 @@ func layout() -> Dictionary:
 		d["skill%d" % i] = [c + Vector2(cos(a), sin(a)) * 128.0, 31.0]
 	d["potion"] = [Vector2(s.x - 262, s.y - 40), 27.0]
 	d["mount"] = [Vector2(s.x - 322, s.y - 40), 27.0]
+	d["detector"] = [Vector2(s.x - 158, 150), 24.0]
 	if interact_text != "":
 		d["interact"] = [Vector2(s.x - 300, s.y - 128), 38.0]
 	return d
@@ -372,7 +403,7 @@ func _draw_overlay() -> void:
 	draw_orb(Vector2(140, 92), 30.0, "orb_blue", Game.mana / maxf(1.0, Game.max_mana()), "%d" % int(Game.mana))
 	draw_minimap(Vector2(s.x - 74, 76), 62.0)
 	var d := layout()
-	var icons := {"attack": "icon_attack", "potion": "icon_potion", "interact": "icon_talk", "mount": "icon_horse"}
+	var icons := {"attack": "icon_attack", "potion": "icon_potion", "interact": "icon_talk", "mount": "icon_horse", "detector": "icon_radar"}
 	for i in 5:
 		icons["skill%d" % i] = Game.skill(i)[4] if Game.group >= 0 else ""
 	for id in d:
@@ -405,6 +436,9 @@ func _draw_overlay() -> void:
 		elif id == "potion":
 			txt = str(Game.potions)
 			size = 14
+		elif id == "detector" and detector_text != "":
+			overlay.draw_string_outline(font, c + Vector2(-110, r + 15), detector_text, HORIZONTAL_ALIGNMENT_CENTER, 220, 13, 5, Color.BLACK)
+			overlay.draw_string(font, c + Vector2(-110, r + 15), detector_text, HORIZONTAL_ALIGNMENT_CENTER, 220, 13, Color("#ffb35a"))
 		elif id == "mount":
 			if Game.horse_lv > 0:
 				overlay.draw_arc(c, r * 0.95, -PI / 2, -PI / 2 + TAU * Game.stamina / 100.0, 32, Color("#ffd25a"), 3.0)
@@ -790,12 +824,7 @@ func fill_shop() -> void:
 	row_text(r, "Kırmızı iksir: canının %%45'ini doldurur")
 	row_btn(r, "1 al (%d)" % Game.POTION_PRICE, func(): buy_potion(1), Game.gold >= Game.POTION_PRICE)
 	row_btn(r, "10 al (%d)" % (Game.POTION_PRICE * 10), func(): buy_potion(10), Game.gold >= Game.POTION_PRICE * 10)
-	text("Silahçı (Sv 30'a kadar; daha iyileri metin ve bosslardan düşer)", GOLD, 16)
-	for lv in [1, 5, 10, 15, 20, 25, 30]:
-		var rw := row()
-		row_text(rw, "Sv %d:  %s  /  %s" % [lv, Game.SWORD_NAMES[lv / 5], Game.BOW_NAMES[lv / 5]])
-		row_btn(rw, "Kılıç (%d)" % Game.weapon_price(lv), func(): Game.buy_weapon(2, lv), Game.gold >= Game.weapon_price(lv))
-		row_btn(rw, "Yay (%d)" % Game.weapon_price(lv), func(): Game.buy_weapon(3, lv), Game.gold >= Game.weapon_price(lv))
+	text("Silah ve zırh satmıyorum; onları canavarlardan, metin taşlarından ve bosslardan düşüreceksin.", Color("#b8ac98"), 13)
 	if not Game.inventory.is_empty():
 		var total := 0
 		for it in Game.inventory:
@@ -990,8 +1019,19 @@ func fill_settings() -> void:
 	var r := row()
 	for g in 4:
 		row_btn(r, Game.GFX_NAMES[g], func(): set_gfx(g), Game.gfx != g)
+	text("Karakter görünümü", GOLD, 16)
+	var rc := row()
+	row_btn(rc, "İnsan oranlı", func(): set_char(0), Game.char_style != 0)
+	row_btn(rc, "Çizgi film (kukuletalı)", func(): set_char(1), Game.char_style != 1)
 	var r2 := row()
 	row_btn(r2, "FPS göstergesi: " + ("açık" if Game.show_fps else "kapalı"), func(): Game.show_fps = not Game.show_fps; fill_settings())
+
+
+func set_char(c: int) -> void:
+	Game.char_style = c
+	Game.save_game()
+	close_menu()
+	action.emit("char")
 
 
 func set_gfx(g: int) -> void:

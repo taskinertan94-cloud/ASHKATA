@@ -78,6 +78,8 @@ var horse_xp := 0
 var stamina := 100.0
 var hay := 0
 var gfx := 1
+var side := {}
+var char_style := 0
 var switches := 0
 var show_fps := true
 var mana := 100.0
@@ -92,6 +94,8 @@ func _ready() -> void:
 		equipped["3"] = {"slot": 3, "lv": 1, "plus": 0, "bonus": []}
 	hp = max_hp()
 	mana = max_mana()
+	if side.is_empty():
+		new_side_quest()
 
 
 # ---------- Seviye ----------
@@ -540,8 +544,12 @@ func quest() -> Dictionary:
 	return QUESTS[quest_i] if quest_i < QUESTS.size() else {}
 
 
-func quest_kill(kind: String) -> void:
+func quest_kill(kind: String, metin: bool = false) -> void:
+	side_progress(kind, metin)
 	var q := quest()
+	if not quest_active and not q.is_empty() and level >= int(q.lv):
+		quest_active = true
+		quest_count = 0
 	if quest_active and not q.is_empty() and q.kind == kind and quest_count < int(q.need):
 		quest_count += 1
 		if quest_count >= int(q.need):
@@ -567,13 +575,75 @@ func finish_quest() -> void:
 	changed.emit()
 
 
+func quest_done() -> bool:
+	var q := quest()
+	return quest_active and not q.is_empty() and quest_count >= int(q.need)
+
+
 func quest_text() -> String:
 	var q := quest()
 	if q.is_empty():
-		return "Şimdilik görev yok"
-	if not quest_active:
-		return "Yaşlı Kam'la konuş"
+		return "Ana görev: şimdilik yok"
+	if not quest_active and level < int(q.lv):
+		return "Ana görev: Sv %d olunca açılır" % int(q.lv)
+	if quest_done():
+		return "✓ %s\nÖdülü almak için dokun" % q.text
 	return "%s (%d/%d)" % [q.text, quest_count, int(q.need)]
+
+
+func claim_main() -> void:
+	if quest_done():
+		finish_quest()
+
+
+# ---------- Otomatik yan görevler ----------
+
+func new_side_quest() -> void:
+	var ri := 0
+	for i in World.REGIONS.size():
+		if level >= int(World.REGIONS[i].lv[0]):
+			ri = i
+	var def: Dictionary = World.REGIONS[ri]
+	if randf() < 0.3:
+		var n := 2 + level / 30
+		side = {"type": "metin", "target": "", "text": "%s: %d metin taşı kır" % [def.name, n], "need": n, "count": 0, "xp": int(xp_needed() * 0.08), "gold": level * 20}
+	else:
+		var mob: Array = def.mobs[randi() % def.mobs.size()]
+		var n := 20 + level / 2
+		side = {"type": "kill", "target": mob[0], "text": "%d %s avla" % [n, mob[0]], "need": n, "count": 0, "xp": int(xp_needed() * 0.05), "gold": level * 12}
+	changed.emit()
+
+
+func side_progress(kind: String, metin: bool) -> void:
+	if side.is_empty() or int(side.count) >= int(side.need):
+		return
+	if (side.type == "metin" and metin) or (side.type == "kill" and side.target == kind):
+		side.count = int(side.count) + 1
+		if int(side.count) >= int(side.need):
+			message.emit("Yan görev tamam! Ödül için görev yazısına dokun.")
+		changed.emit()
+
+
+func side_done() -> bool:
+	return not side.is_empty() and int(side.count) >= int(side.need)
+
+
+func side_text() -> String:
+	if side.is_empty():
+		return ""
+	if side_done():
+		return "✓ %s\nÖdülü almak için dokun" % side.text
+	return "%s (%d/%d)" % [side.text, int(side.count), int(side.need)]
+
+
+func claim_side() -> void:
+	if not side_done():
+		return
+	gold += int(side.gold)
+	var xp_gain := int(side.xp)
+	message.emit("Yan görev ödülü: %d XP, %d altın" % [xp_gain, int(side.gold)])
+	new_side_quest()
+	add_xp(xp_gain)
 
 
 # ---------- Kayıt ----------
@@ -585,7 +655,8 @@ func save_game() -> void:
 		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
 		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
 		"skill_lv": skill_lv, "skill_points": skill_points, "books": books, "soul_stones": soul_stones,
-		"gfx": gfx, "show_fps": show_fps, "switches": switches,
+		"side": side,
+		"gfx": gfx, "show_fps": show_fps, "switches": switches, "char_style": char_style,
 		"group": group, "horse_lv": horse_lv, "horse_xp": horse_xp, "stamina": stamina, "hay": hay,
 		"quest_active": quest_active,
 	}
@@ -635,6 +706,9 @@ func load_game() -> void:
 	stamina = clampf(float(d.get("stamina", 100.0)), 0.0, 100.0)
 	hay = maxi(0, int(d.get("hay", 0)))
 	gfx = clampi(int(d.get("gfx", 1)), 0, 3)
+	if d.get("side") is Dictionary:
+		side = d.side
 	switches = maxi(0, int(d.get("switches", 0)))
+	char_style = clampi(int(d.get("char_style", 0)), 0, 1)
 	show_fps = bool(d.get("show_fps", true))
 	soul_stones = maxi(0, int(d.get("soul_stones", 0)))

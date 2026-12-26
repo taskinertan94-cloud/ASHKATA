@@ -94,6 +94,14 @@ func run() -> void:
 	var hp0 = g.hp
 	await wait(2.5)
 	check(g.hp >= hp0 and calm.state == 0, "canavar sen vurmadan saldırmıyor")
+	m._on_action("detector")
+	await wait(0.3)
+	check(m.hud.detector_text.begins_with("Metin Taşı"), "metin dedektörü: " + m.hud.detector_text)
+	await shot("3a3_dedektor")
+	g.side = {"type": "kill", "target": "Kurt", "text": "test", "need": 1, "count": 1, "xp": 10, "gold": 5}
+	var gold0 = g.gold
+	g.claim_side()
+	check(g.gold == gold0 + 5 and not g.side_done(), "yan görev ödülü alındı, yeni görev: " + g.side_text())
 	var wpn = g.make_item(23, 1.0, 2)
 	check(wpn.lv == 20 and g.item_name(wpn).contains("Gök Kılıcı"), "silah kademesi: " + g.item_name(wpn))
 	var stones = m.enemies.filter(func(x): return x.metin)
@@ -148,7 +156,7 @@ func run() -> void:
 	check(not m.mounted, "attan indi")
 	m._on_action("weapon")
 	await wait(0.1)
-	check(g.weapon == 1 and m.prig != null and m.prig.root.find_child("1H_Crossbow", true, false).visible, "yaya geçti (model)")
+	check(g.weapon == 1 and m.sword != null and not m.sword.visible, "yaya geçti, kılıç gizlendi")
 	var e2 = m.enemies[min(3, m.enemies.size() - 1)]
 	m.player.position = e2.home + Vector3(7, 0, 0)
 	await wait(4.0)

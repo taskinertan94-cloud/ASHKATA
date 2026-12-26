@@ -15,6 +15,14 @@ const PLAYER := {
 }
 
 
+const HUMAN_PLAYER := {
+	"idle": "HumanArmature|Idle_swordRight", "walk": "HumanArmature|Walking", "run": "HumanArmature|Run_swordRight",
+	"attack": "HumanArmature|Run_swordAttack", "attack2": "HumanArmature|swordAttackJump", "attack3": "HumanArmature|Run_swordAttack", "attack4": "HumanArmature|swordAttackJump",
+	"shoot": "HumanArmature|Run_swordAttack", "dash": "HumanArmature|Roll_sword", "spin": "HumanArmature|swordAttackJump",
+	"cast": "HumanArmature|swordAttackJump", "hit": "", "death": "HumanArmature|Death", "cheer": "HumanArmature|Jump", "sit": "HumanArmature|Idle",
+}
+
+
 static func animal(prefix: String, attack: String) -> Dictionary:
 	return {"idle": prefix + "Idle", "walk": prefix + "Walk", "run": prefix + "Gallop",
 		"attack": prefix + attack, "hit": prefix + "Idle_HitReact_Left", "death": prefix + "Death"}
@@ -27,6 +35,7 @@ static func critter(prefix: String, run: String = "Walk") -> Dictionary:
 
 static func models() -> Dictionary:
 	return {
+		"human": {"path": "res://assets/characters/human_knight.glb", "scale": 0.42, "anims": HUMAN_PLAYER, "colors": {"Armor": Color("#4a1820"), "Boots": Color("#1e1614")}},
 		"rogue_hooded": {"path": "res://assets/characters/rogue_hooded.glb", "scale": 0.7, "anims": PLAYER},
 		"rogue": {"path": "res://assets/characters/rogue.glb", "scale": 0.7, "anims": HUMAN},
 		"barbarian": {"path": "res://assets/characters/barbarian.glb", "scale": 0.72, "anims": HUMAN},
@@ -74,6 +83,8 @@ static func rig(key: String, parent: Node3D, tint: Color = Color.WHITE, size: fl
 	parent.add_child(n)
 	if tint != Color.WHITE:
 		tint_node(n, tint)
+	if d.has("colors"):
+		color_materials(n, d.colors)
 	var r := Rig.new()
 	r.root = n
 	r.anims = d.anims
@@ -86,6 +97,20 @@ static func rig(key: String, parent: Node3D, tint: Color = Color.WHITE, size: fl
 				r.ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 	r.loop("idle")
 	return r
+
+
+## Malzemeleri adına göre yeniden renklendirir (ör. "Armor" -> bordo).
+static func color_materials(n: Node, colors: Dictionary) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for i in m.mesh.get_surface_count():
+			var base := m.get_active_material(i)
+			if base is BaseMaterial3D and colors.has(base.resource_name):
+				var dup := base.duplicate() as BaseMaterial3D
+				dup.albedo_color = colors[base.resource_name]
+				m.set_surface_override_material(i, dup)
 
 
 static func tint_node(n: Node, tint: Color) -> void:

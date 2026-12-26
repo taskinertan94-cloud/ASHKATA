@@ -77,9 +77,7 @@ func _ready() -> void:
 	add_child(world)
 	player = Node3D.new()
 	add_child(player)
-	prig = Assets.rig("rogue_hooded", player)
-	if prig == null:
-		pmodel = Models.assassin(player)
+	build_player()
 	hud = HUD.new()
 	add_child(hud)
 	hud.camera = cam
@@ -110,6 +108,38 @@ func apply_gfx() -> void:
 
 var sword: Node3D
 var ambient: CPUParticles3D
+var detector_t := 0.0
+var detector_arrow: Node3D
+var detector_target: Enemy
+
+
+## Karakter modeli: 0 = insan oranlı, 1 = çizgi film (KayKit)
+func build_player() -> void:
+	if prig and prig.root:
+		prig.root.queue_free()
+	prig = null
+	sword = null
+	for c in player.get_children():
+		if not (c == horse):
+			c.queue_free()
+	prig = Assets.rig("human" if Game.char_style == 0 else "rogue_hooded", player)
+	if prig == null:
+		prig = Assets.rig("rogue_hooded", player)
+	if prig == null:
+		pmodel = Models.assassin(player)
+	elif Game.char_style == 0 and prig.anims.get("idle", "").begins_with("HumanArmature"):
+		var sk := prig.root.find_children("*", "Skeleton3D", true, false)
+		if not sk.is_empty():
+			var ba := BoneAttachment3D.new()
+			ba.bone_name = "Palm.R"
+			sk[0].add_child(ba)
+			var sw := Assets.prop(ba, "res://assets/characters/human_sword.glb", Vector3.ZERO, 0.0, 0.006)
+			if sw:
+				sw.rotation_degrees = Vector3(-90, 0, 90)
+				sword = sw
+	if mounted and prig:
+		prig.root.position = Vector3(0, 1.2 if Game.char_style == 0 else 1.45, -0.25)
+	refresh_weapon()
 
 
 ## Tek elli kılıç: şövalye modelindeki kılıcı suikastçının sağ eline takar.
@@ -184,6 +214,8 @@ func refresh_weapon() -> void:
 	if prig:
 		attach_sword()
 		prig.show_parts(["Knife"], Game.weapon == 0)
+		if sword:
+			sword.visible = Game.weapon == 0
 		prig.show_parts(["Knife_Offhand"], false)
 		prig.show_parts(["1H_Crossbow"], Game.weapon == 1)
 		prig.show_parts(["2H_Crossbow", "Throwable"], false)
@@ -251,6 +283,8 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	cam.position = player.position + CAM_OFFSET
 	cam.look_at(player.position + Vector3(0, 0.8, 0))
 	hud.set_region(info.title)
+	detector_t = 0.0
+	detector_arrow = null if detector_arrow == null else detector_arrow
 	hud.map_info = info
 	hud.player_ref = player
 	Game.save_game()
@@ -348,6 +382,7 @@ func _process(delta: float) -> void:
 	invuln = maxf(0.0, invuln - dt)
 	if ambient:
 		ambient.position = player.position + Vector3(0, 7, 0)
+	update_detector(dt)
 	if shake > 0.0:
 		shake = maxf(0.0, shake - dt)
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
@@ -499,7 +534,7 @@ func kill(e: Enemy) -> void:
 	if target == e:
 		target = null
 	drop(e.position, "gold", {"n": e.gold_reward()})
-	Game.quest_kill(e.kind)
+	Game.quest_kill(e.kind, e.metin)
 	if mounted:
 		Game.add_horse_xp(1)
 	Game.add_xp(e.xp_reward())
@@ -800,10 +835,14 @@ func _on_action(id: String) -> void:
 			use_potion()
 		"mount":
 			toggle_mount()
+		"detector":
+			start_detector()
 		"interact":
 			do_interact()
 		"pet_bought":
 			make_pet()
+		"char":
+			build_player()
 		"gfx":
 			apply_gfx()
 			if region != "":
@@ -832,6 +871,54 @@ func use_potion() -> void:
 	Game.changed.emit()
 
 
+# ---------- Metin dedektörü ----------
+
+func start_detector() -> void:
+	var best: Enemy = null
+	var bd := 1e9
+	for e in enemies:
+		if e.metin and not e.dead:
+			var d := flat(e.position, player.position)
+			if d < bd:
+				bd = d
+				best = e
+	if best == null:
+		Game.message.emit("Bu bölgede şu an metin taşı yok")
+		return
+	detector_target = best
+	detector_t = 30.0
+	if detector_arrow == null:
+		detector_arrow = Node3D.new()
+		add_child(detector_arrow)
+		var shaft := Art.box(detector_arrow, Vector3(0.18, 0.06, 1.0), Vector3(0, 0, 0.5), Color("#ff9a3a"), 0.4, 0.0, 2.5)
+		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var head := Art.prism(detector_arrow, Vector3(0.6, 0.6, 0.06), Vector3(0, 0, 1.2), Color("#ffb35a"))
+		head.rotation.x = PI / 2
+		head.material_override = Art.mat(Color("#ffb35a"), 0.4, 0.0, 2.5)
+	detector_arrow.visible = true
+
+
+func update_detector(dt: float) -> void:
+	if detector_t <= 0.0:
+		hud.detector_text = ""
+		return
+	detector_t -= dt
+	if not is_instance_valid(detector_target) or detector_target.dead or detector_t <= 0.0:
+		detector_t = 0.0
+		if detector_arrow:
+			detector_arrow.visible = false
+		hud.detector_text = ""
+		return
+	var v := detector_target.position - player.position
+	v.y = 0
+	var d := v.length()
+	if detector_arrow:
+		detector_arrow.position = player.position + Vector3(0, 0.35, 0) + v.normalized() * 1.6
+		detector_arrow.rotation.y = atan2(v.x, v.z)
+		detector_arrow.visible = d > 5.0
+	hud.detector_text = "Metin Taşı Sv%d: %d m" % [detector_target.level, int(d)]
+
+
 # ---------- Binek ----------
 
 func toggle_mount() -> void:
@@ -853,7 +940,7 @@ func set_mounted(on: bool) -> void:
 		player.add_child(horse)
 		horse_rig = Assets.rig("horse_white" if Game.horse_lv >= 21 else "horse", horse)
 		if prig:
-			prig.root.position.y = 1.45
+			prig.root.position.y = 1.2 if Game.char_style == 0 else 1.45
 			prig.root.position.z = -0.25
 		effect(player.position, Color("#ffe08a"), 1.6)
 	else:
