@@ -1,7 +1,7 @@
 extends Node3D
 ## Oyunun ana döngüsü: bölgeler, hareket, savaş, ganimet, etkileşim.
 
-const CAM_OFFSET := Vector3(0, 9.5, 7.5)
+const CAM_OFFSET := Vector3(0, 11.5, 6.0)
 
 var world: Node3D
 var player: Node3D
@@ -122,12 +122,22 @@ func build_player() -> void:
 	for c in player.get_children():
 		if not (c == horse):
 			c.queue_free()
-	prig = Assets.rig("human" if Game.char_style == 0 else "rogue_hooded", player)
+	prig = Assets.rig(["savasci", "human", "rogue_hooded"][Game.char_style], player)
 	if prig == null:
 		prig = Assets.rig("rogue_hooded", player)
 	if prig == null:
 		pmodel = Models.assassin(player)
-	elif Game.char_style == 0 and prig.anims.get("idle", "").begins_with("HumanArmature"):
+	elif Game.char_style == 0 and prig.anims.get("idle", "") == "r/idle":
+		var sk0 := prig.root.find_children("*", "Skeleton3D", true, false)
+		if not sk0.is_empty():
+			var ba0 := BoneAttachment3D.new()
+			ba0.bone_name = "mixamorig_RightHand"
+			sk0[0].add_child(ba0)
+			var sw0 := Assets.prop(ba0, "res://assets/characters/human_sword.glb", Vector3.ZERO, 0.0, 0.2 / float(Assets.def("savasci").scale))
+			if sw0:
+				sw0.rotation_degrees = Vector3(90, 0, 0)
+				sword = sw0
+	elif Game.char_style == 1 and prig.anims.get("idle", "").begins_with("HumanArmature"):
 		var sk := prig.root.find_children("*", "Skeleton3D", true, false)
 		if not sk.is_empty():
 			var ba := BoneAttachment3D.new()
@@ -138,7 +148,7 @@ func build_player() -> void:
 				sw.rotation_degrees = Vector3(-90, 0, 90)
 				sword = sw
 	if mounted and prig:
-		prig.root.position = Vector3(0, 1.2 if Game.char_style == 0 else 1.45, -0.25)
+		prig.root.position = Vector3(0, [1.05, 1.2, 1.45][Game.char_style], -0.25)
 	refresh_weapon()
 
 
@@ -940,7 +950,7 @@ func set_mounted(on: bool) -> void:
 		player.add_child(horse)
 		horse_rig = Assets.rig("horse_white" if Game.horse_lv >= 21 else "horse", horse)
 		if prig:
-			prig.root.position.y = 1.2 if Game.char_style == 0 else 1.45
+			prig.root.position.y = [1.05, 1.2, 1.45][Game.char_style]
 			prig.root.position.z = -0.25
 		effect(player.position, Color("#ffe08a"), 1.6)
 	else:

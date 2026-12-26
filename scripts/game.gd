@@ -709,6 +709,6 @@ func load_game() -> void:
 	if d.get("side") is Dictionary:
 		side = d.side
 	switches = maxi(0, int(d.get("switches", 0)))
-	char_style = clampi(int(d.get("char_style", 0)), 0, 1)
+	char_style = clampi(int(d.get("char_style", 0)), 0, 2)
 	show_fps = bool(d.get("show_fps", true))
 	soul_stones = maxi(0, int(d.get("soul_stones", 0)))

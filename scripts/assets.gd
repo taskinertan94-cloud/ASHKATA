@@ -23,6 +23,14 @@ const HUMAN_PLAYER := {
 }
 
 
+## Aktarılmış animasyon kütüphanesi ("r/idle" gibi) için durum -> isim eşlemesi
+static func lib_anims(keys: Array) -> Dictionary:
+	var d := {}
+	for k in keys:
+		d[k] = "r/" + k
+	return d
+
+
 static func animal(prefix: String, attack: String) -> Dictionary:
 	return {"idle": prefix + "Idle", "walk": prefix + "Walk", "run": prefix + "Gallop",
 		"attack": prefix + attack, "hit": prefix + "Idle_HitReact_Left", "death": prefix + "Death"}
@@ -35,6 +43,7 @@ static func critter(prefix: String, run: String = "Walk") -> Dictionary:
 
 static func models() -> Dictionary:
 	return {
+		"savasci": {"path": "res://assets/characters/savasci.glb", "scale": 1.7, "library": "res://assets/characters/savasci_anims.res", "anims": lib_anims(["idle", "walk", "run", "attack", "attack2", "attack3", "attack4", "shoot", "cast", "spin", "hit", "death", "dash", "cheer", "sit"])},
 		"human": {"path": "res://assets/characters/human_knight.glb", "scale": 0.42, "anims": HUMAN_PLAYER, "colors": {"Armor": Color("#4a1820"), "Boots": Color("#1e1614")}},
 		"rogue_hooded": {"path": "res://assets/characters/rogue_hooded.glb", "scale": 0.7, "anims": PLAYER},
 		"rogue": {"path": "res://assets/characters/rogue.glb", "scale": 0.7, "anims": HUMAN},
@@ -89,6 +98,12 @@ static func rig(key: String, parent: Node3D, tint: Color = Color.WHITE, size: fl
 	r.root = n
 	r.anims = d.anims
 	var players := n.find_children("*", "AnimationPlayer", true, false)
+	if d.has("library") and ResourceLoader.exists(d.library):
+		var ap := AnimationPlayer.new()
+		n.add_child(ap)
+		ap.root_node = NodePath("..")
+		ap.add_animation_library("r", load(d.library))
+		players = [ap]
 	if not players.is_empty():
 		r.ap = players[0]
 		for s in ["idle", "walk", "run", "spin", "sit"]:

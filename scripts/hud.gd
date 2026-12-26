@@ -1021,8 +1021,9 @@ func fill_settings() -> void:
 		row_btn(r, Game.GFX_NAMES[g], func(): set_gfx(g), Game.gfx != g)
 	text("Karakter görünümü", GOLD, 16)
 	var rc := row()
-	row_btn(rc, "İnsan oranlı", func(): set_char(0), Game.char_style != 0)
-	row_btn(rc, "Çizgi film (kukuletalı)", func(): set_char(1), Game.char_style != 1)
+	row_btn(rc, "Türk Savaşçısı", func(): set_char(0), Game.char_style != 0)
+	row_btn(rc, "Bordo zırhlı", func(): set_char(1), Game.char_style != 1)
+	row_btn(rc, "Kukuletalı (çizgi film)", func(): set_char(2), Game.char_style != 2)
 	var r2 := row()
 	row_btn(r2, "FPS göstergesi: " + ("açık" if Game.show_fps else "kapalı"), func(): Game.show_fps = not Game.show_fps; fill_settings())
 
