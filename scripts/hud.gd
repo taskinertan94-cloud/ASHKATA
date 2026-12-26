@@ -38,6 +38,7 @@ var panel: PanelContainer
 var panel_box: VBoxContainer
 var panel_title: Label
 var msg_t := 0.0
+var death_label: Label
 var current_menu := ""
 
 
@@ -109,6 +110,14 @@ func _ready() -> void:
 	bag.custom_minimum_size = Vector2(100, 44)
 	bag.pressed.connect(open_bag)
 	right.add_child(bag)
+	death_label = Label.new()
+	death_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	death_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	death_label.add_theme_font_size_override("font_size", 34)
+	death_label.add_theme_color_override("font_color", Color("#ff8a7a"))
+	death_label.add_theme_constant_override("outline_size", 10)
+	root.add_child(death_label)
 	build_panel()
 	fade_rect = ColorRect.new()
 	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -191,6 +200,10 @@ func _process(delta: float) -> void:
 func show_message(text: String) -> void:
 	msg_label.text = text
 	msg_t = 3.0
+
+
+func show_death(t: String) -> void:
+	death_label.text = t
 
 
 func set_region(title: String) -> void:
@@ -579,3 +592,25 @@ func fill_quest() -> void:
 		text(q.text, GOLD, 18)
 		text("İlerleme: %d/%d" % [Game.quest_count, int(q.need)])
 		text(reward)
+
+
+func open_map() -> void:
+	open_menu("Harita: nereye gitmek istersin?", "fill_map")
+	fill_map()
+
+
+func fill_map() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	for i in World.REGIONS.size():
+		var def: Dictionary = World.REGIONS[i]
+		var lo := int(def.lv[0])
+		var r := row()
+		var open := Game.level >= lo
+		row_text(r, "%s   Sv %d-%d\nZindan: %s (Sv %d+)  •  Boss: %s" % [def.name, lo, int(def.lv[1]), def.dungeon, World.dungeon_level(i), def.boss[0]], INK if open else Color("#8a8070"))
+		row_btn(r, "Git" if open else "Sv %d gerekli" % lo, func(): travel(i), open)
+
+
+func travel(i: int) -> void:
+	close_menu()
+	action.emit("travel:%d" % i)

@@ -14,6 +14,9 @@ var cam: Camera3D
 var sun: DirectionalLight3D
 var env: Environment
 var region := ""
+var ri := 0
+var shake := 0.0
+var invuln := 0.0
 var info := {}
 var enemies: Array = []
 var loots: Array = []
@@ -102,10 +105,10 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	target = null
 	region = to
 	match to:
-		"forest":
-			info = World.build_forest(world)
+		"field":
+			info = World.build_field(world, ri)
 		"dungeon":
-			info = World.build_dungeon(world)
+			info = World.build_dungeon(world, ri)
 		_:
 			info = World.build_town(world)
 	player.position = info.spawns.get(from, info.spawn)
@@ -134,7 +137,8 @@ func spawn_enemy(ci: int) -> void:
 	var c: Dictionary = info.camps[ci]
 	var e := Enemy.new()
 	var lv := randi_range(int(c.lv[0]), int(c.lv[1]))
-	e.setup(c.kind, lv, c.get("boss", false), float(info.difficulty))
+	var role := "boss" if c.get("boss", false) else ("elite" if c.get("elite", false) else "mob")
+	e.setup(c.mob, lv, role, float(info.difficulty))
 	var off := Vector3.ZERO if c.get("boss", false) else Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
 	e.home = c.pos + off
 	e.position = e.home
@@ -186,6 +190,10 @@ func _process(delta: float) -> void:
 	var want := player.position + CAM_OFFSET
 	cam.position = cam.position.lerp(want, minf(1.0, dt * 6.0))
 	cam.look_at(cam.position - CAM_OFFSET + Vector3(0, 0.8, 0))
+	invuln = maxf(0.0, invuln - dt)
+	if shake > 0.0:
+		shake = maxf(0.0, shake - dt)
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
 	save_t += dt
 	if save_t > 10.0:
 		save_t = 0.0
@@ -273,6 +281,7 @@ func try_attack(dt: float, moving: bool) -> bool:
 	attack_anim = 1.0
 	if Game.weapon == 0:
 		atk_cd = 0.42
+		slash(player.position, player.rotation.y, Color("#e8f0ff"))
 		damage(target, Game.attack_power() * randf_range(0.9, 1.1))
 	else:
 		atk_cd = 0.75
@@ -288,6 +297,13 @@ func damage(e: Enemy, amount: float, col: Color = Color.WHITE) -> void:
 		amount *= 1.8
 	amount = roundf(amount)
 	e.take_hit(amount)
+	sparks(e.global_position + Vector3(0, e.height * 0.5, 0), Color("#ffd25a") if crit else Color("#ff6a4a"), 14 if crit else 8)
+	var push := e.position - player.position
+	push.y = 0
+	if push.length() > 0.01 and not e.boss:
+		e.position += push.normalized() * 0.25
+	if crit:
+		shake = maxf(shake, 0.18)
 	hud.floater(e.global_position + Vector3(0, e.height, 0), str(int(amount)) + ("!" if crit else ""), Color("#ffd25a") if crit else col)
 	var steal := Game.bonus(4)
 	if steal > 0.0:
@@ -420,8 +436,9 @@ func update_respawns(dt: float) -> void:
 
 
 func hurt(amount: float) -> void:
-	if dead:
+	if dead or invuln > 0.0:
 		return
+	shake = maxf(shake, 0.12)
 	Game.hp -= amount
 	hud.floater(player.position + Vector3(0, 2.2, 0), "-%d" % int(amount), Color("#ff5a5a"))
 	if Game.hp <= 0.0:
@@ -432,13 +449,23 @@ func die() -> void:
 	dead = true
 	Game.hp = 0.0
 	Game.death_penalty()
-	Game.message.emit("Öldün... Ötüken'de uyanıyorsun.")
-	player.rotation.z = PI / 2
-	await get_tree().create_timer(2.2).timeout
-	player.rotation.z = 0.0
+	hud.release_touches()
+	var body: Node3D = pmodel.body
+	body.rotation.x = -PI / 2
+	body.position.y = 0.25
+	var here := region
+	for i in range(5, 0, -1):
+		hud.show_death("Öldün\n%d saniye sonra dirileceksin" % i)
+		await get_tree().create_timer(1.0).timeout
+	hud.show_death("")
+	body.rotation.x = 0.0
+	if region != here:
+		return
 	dead = false
-	Game.hp = Game.max_hp()
-	load_region("town")
+	invuln = 2.5
+	Game.hp = Game.max_hp() * 0.5
+	effect(player.position, Color("#fff2a8"), 2.2)
+	Game.message.emit("Dirildin")
 
 
 func update_pet(dt: float) -> void:
@@ -488,6 +515,10 @@ func _on_action(id: String) -> void:
 			do_interact()
 		"pet_bought":
 			make_pet()
+		_:
+			if id.begins_with("travel:"):
+				ri = int(id.substr(7))
+				load_region("field", region)
 
 
 func use_potion() -> void:
@@ -509,6 +540,13 @@ func skill_ready(i: int) -> bool:
 	return true
 
 
+## Her skill canın %4'ünü geri verir.
+func skill_heal() -> void:
+	var amount := Game.max_hp() * 0.04
+	Game.heal(amount)
+	hud.floater(player.position + Vector3(0, 2.4, 0), "+%d" % int(amount), Color("#7ddc6a"))
+
+
 func skill_shadow_step() -> void:
 	if not skill_ready(0):
 		return
@@ -517,6 +555,7 @@ func skill_shadow_step() -> void:
 		Game.message.emit("Yakında hedef yok")
 		return
 	skill_cd[0] = SKILL_CD[0]
+	skill_heal()
 	var dir := (target.position - player.position)
 	dir.y = 0
 	var dest := push_out(target.position - dir.normalized() * 1.3)
@@ -533,9 +572,13 @@ func skill_storm() -> void:
 	if not skill_ready(1):
 		return
 	skill_cd[1] = SKILL_CD[1]
+	skill_heal()
 	attack_anim = 1.0
+	shake = 0.2
 	if Game.weapon == 0:
 		effect(player.position, Color("#dfe6ee"), 3.6)
+		for k in 4:
+			slash(player.position, player.rotation.y + k * PI / 2, Color("#dfe6ee"))
 		for e in enemies.duplicate():
 			if flat(e.position, player.position) < 3.8:
 				damage(e, Game.attack_power() * 1.7)
@@ -551,6 +594,8 @@ func skill_poison() -> void:
 	if not skill_ready(2):
 		return
 	skill_cd[2] = SKILL_CD[2]
+	skill_heal()
+	sparks(player.position + Vector3(0, 0.5, 0), Color("#7ddc4a"), 24, 5.0)
 	effect(player.position, Color("#7ddc4a"), 5.5)
 	for e in enemies:
 		if flat(e.position, player.position) < 5.8:
@@ -558,6 +603,73 @@ func skill_poison() -> void:
 			e.poison_dps = Game.attack_power() * 0.45
 			if e.state == 0:
 				e.state = 1
+
+
+## Hançer savuruşu: oyuncunun önünde parlayan yay.
+func slash(pos: Vector3, yaw: float, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = slash_mesh()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = col
+	mi.material_override = m
+	mi.position = pos + Vector3(0, 1.1, 0)
+	mi.rotation = Vector3(0, yaw + randf_range(-0.3, 0.3), randf_range(-0.35, 0.35))
+	world.add_child(mi)
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "rotation:y", mi.rotation.y - 1.2, 0.16)
+	tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.2)
+	tw.tween_callback(mi.queue_free)
+
+
+var _slash_mesh: ArrayMesh
+
+
+func slash_mesh() -> ArrayMesh:
+	if _slash_mesh:
+		return _slash_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 14
+	for i in n:
+		var a0 := -1.0 + 2.0 * i / n
+		var a1 := -1.0 + 2.0 * (i + 1) / n
+		var w0 := sin(PI * i / n) * 0.45
+		var w1 := sin(PI * (i + 1) / n) * 0.45
+		var o0 := Vector3(sin(a0), 0, cos(a0)) * 1.9
+		var o1 := Vector3(sin(a1), 0, cos(a1)) * 1.9
+		var i0 := Vector3(sin(a0), 0, cos(a0)) * (1.9 - w0)
+		var i1 := Vector3(sin(a1), 0, cos(a1)) * (1.9 - w1)
+		for v in [i0, o0, o1, i0, o1, i1]:
+			st.add_vertex(v)
+	_slash_mesh = st.commit()
+	return _slash_mesh
+
+
+## Vuruş kıvılcımları.
+func sparks(pos: Vector3, col: Color, amount: int = 8, spread: float = 3.0) -> void:
+	var p := CPUParticles3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.09, 0.09, 0.09)
+	p.mesh = mesh
+	p.material_override = Art.mat(col, 0.4, 0.0, 3.0)
+	p.amount = amount
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.lifetime = 0.45
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = spread * 0.6
+	p.initial_velocity_max = spread * 1.4
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.4
+	p.position = pos
+	world.add_child(p)
+	p.emitting = true
+	get_tree().create_timer(0.8).timeout.connect(p.queue_free)
 
 
 func effect(pos: Vector3, col: Color, radius: float) -> void:
@@ -589,13 +701,16 @@ func do_interact() -> void:
 			hud.open_pet()
 		"quest":
 			hud.open_quest()
-		"to_forest":
-			load_region("forest", region)
+		"map":
+			hud.open_map()
+		"to_field":
+			load_region("field", region)
 		"to_town":
 			load_region("town", region)
 		"to_dungeon":
-			if Game.level < 8:
-				Game.message.emit("Kurt İni için seviye 8 gerekir")
+			var need := World.dungeon_level(ri)
+			if Game.level < need:
+				Game.message.emit("Bu zindan için seviye %d gerekir" % need)
 			else:
 				load_region("dungeon", region)
 

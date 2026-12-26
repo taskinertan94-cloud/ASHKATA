@@ -2,18 +2,17 @@ class_name Enemy
 extends Node3D
 ## Canavar: bekler, oyuncuyu kovalar, hazırlanıp vurur, uzaklaşınca yuvasına döner.
 
-const SPECIES := {
-	"Kurt": {"model": "wolf", "col": "#7f7a73", "s": 1.0, "hp": 1.0, "atk": 1.0, "speed": 4.4, "h": 1.3},
-	"Yaban Domuzu": {"model": "boar", "col": "#6b4a33", "s": 1.05, "hp": 1.35, "atk": 1.1, "speed": 3.8, "h": 1.4},
-	"Eşkıya": {"model": "bandit", "col": "", "s": 1.0, "hp": 1.25, "atk": 1.3, "speed": 3.5, "h": 2.2},
-	"Ayı": {"model": "bear", "col": "#4a3324", "s": 1.6, "hp": 2.1, "atk": 1.5, "speed": 3.2, "h": 2.2},
-	"Kara Kurt": {"model": "wolf", "col": "#2c2a2e", "s": 1.15, "hp": 1.6, "atk": 1.35, "speed": 4.6, "h": 1.5},
-	"Ulu Kurt": {"model": "wolf", "col": "#1d1b20", "s": 2.6, "hp": 16.0, "atk": 2.4, "speed": 4.2, "h": 3.2},
+## Model başına temel değerler: can, saldırı, hız, boy
+const MODEL_STATS := {
+	"wolf": [1.0, 1.0, 4.4, 1.3], "boar": [1.35, 1.1, 3.8, 1.4], "bear": [2.1, 1.5, 3.2, 1.4],
+	"spider": [1.1, 1.2, 4.6, 0.9], "bandit": [1.25, 1.3, 3.5, 2.2], "skeleton": [1.2, 1.25, 3.6, 2.2],
+	"golem": [2.2, 1.4, 2.9, 2.2], "demon": [1.5, 1.5, 3.8, 2.4], "rogue": [1.3, 1.5, 4.2, 2.2],
 }
 
 var kind := "Kurt"
 var level := 1
 var boss := false
+var elite := false
 var camp := 0
 var home := Vector3.ZERO
 var max_hp := 50.0
@@ -37,36 +36,51 @@ var parts := {}
 var is_quad := true
 
 
-func setup(k: String, lv: int, is_boss: bool, difficulty: float) -> void:
-	kind = k
+func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
+	kind = mob[0]
 	level = lv
-	boss = is_boss
-	var d: Dictionary = SPECIES[k]
-	max_hp = (40.0 + lv * 28.0) * float(d.hp) * difficulty
+	boss = role == "boss"
+	elite = role == "elite"
+	var model: String = mob[1]
+	var col := Color(mob[2])
+	var sz: float = mob[3]
+	var st: Array = MODEL_STATS[model]
+	var hp_m: float = st[0]
+	var atk_m: float = st[1]
+	if role == "elite":
+		hp_m *= 1.3
+		atk_m *= 1.2
+	elif boss:
+		hp_m = 16.0
+		atk_m = 2.4
+	max_hp = (40.0 + lv * 28.0) * hp_m * difficulty
 	hp = max_hp
-	atk = (6.0 + lv * 3.2) * float(d.atk) * difficulty
-	speed = float(d.speed)
-	height = float(d.h)
-	reach = 1.7 * float(d.s) if not boss else 3.2
+	atk = (6.0 + lv * 3.2) * atk_m * difficulty
+	speed = float(st[2]) * (0.95 if boss else 1.0)
+	height = float(st[3]) * (sz if model in ["wolf", "boar", "bear", "spider"] else sz * 1.0)
+	reach = 1.7 * sz if not boss else 3.2
 	respawn_time = 120.0 if boss else 25.0
-	match String(d.model):
+	is_quad = model in ["wolf", "boar", "bear", "spider"]
+	match model:
 		"bandit":
-			parts = Models.bandit(self)
-			is_quad = false
-		"bear":
-			parts = Models.quadruped(self, Color(d.col), float(d.s), "bear")
-		"boar":
-			parts = Models.quadruped(self, Color(d.col), float(d.s), "boar")
+			parts = Models.bandit(self, col, sz)
+		"skeleton":
+			parts = Models.skeleton(self, col, sz)
+		"golem":
+			parts = Models.golem(self, col, sz)
+		"demon":
+			parts = Models.demon(self, col, sz)
+		"rogue":
+			parts = Models.rogue(self, col, sz)
 		_:
-			parts = Models.quadruped(self, Color(d.col), float(d.s), "wolf")
+			parts = Models.quadruped(self, col, sz, model)
 	if boss:
-		var ring := Art.cyl(self, 1.9, 1.9, 0.04, Vector3(0, 0.05, 0), Color("#a0262f"), 0.8, 1.2)
-		ring.scale = Vector3(1, 1, 1)
+		Art.cyl(self, 1.9, 1.9, 0.04, Vector3(0, 0.05, 0), Color("#a0262f"), 0.8, 1.2)
 	wander = home
 
 
 func xp_reward() -> int:
-	return int((8 + level * 6) * (15 if boss else 1) * (1.3 if kind == "Kara Kurt" else 1.0))
+	return int((8 + level * 6) * (15 if boss else (2 if elite else 1)))
 
 
 func gold_reward() -> int:

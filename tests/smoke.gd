@@ -55,8 +55,12 @@ func run() -> void:
 	m.player.position = Vector3(0, 0, -15)
 	await wait(0.2)
 	m._on_action("interact")
+	await wait(0.2)
+	check(m.hud.current_menu == "fill_map", "kapıda harita açıldı")
+	await shot("3a_harita")
+	m.hud.travel(0)
 	await wait(1.5)
-	check(m.region == "forest" and m.enemies.size() > 20, "ormana geçti, canavar: %d" % m.enemies.size())
+	check(m.region == "field" and m.enemies.size() > 20, "ormana geçti, canavar: %d" % m.enemies.size())
 	await shot("3_orman")
 	g.level = 4
 	g.hp = g.max_hp()
@@ -86,6 +90,7 @@ func run() -> void:
 	m.player.position = m.info.spawns["dungeon"] + Vector3(0, 0, 1)
 	await wait(0.3)
 	check(m.hud.interact_text == "Kurt İni", "in girişi: " + m.hud.interact_text)
+	await shot("4b_vurus")
 	m._on_action("interact")
 	await wait(1.5)
 	var boss = null
@@ -115,9 +120,30 @@ func run() -> void:
 	g.parts = 10; g.gold = 5000
 	g.upgrade("2")
 	check(true, "+basma çalıştı: " + g.item_name(g.equipped["2"]))
+	var here = m.region
 	g.hp = 1.0
-	m.hurt(50.0)
-	await wait(3.5)
-	check(m.region == "town" and g.hp > 1.0, "ölünce köyde uyandı")
+	m.invuln = 0.0
+	m.hurt(5000.0)
+	await wait(1.2)
+	check(m.dead and m.hud.death_label.text != "", "ölüm sayacı: " + m.hud.death_label.text.replace("\n", " "))
+	await shot("8_olum")
+	await wait(5.0)
+	check(not m.dead and m.region == here and g.hp > 1.0, "5 saniyede yerinde dirildi")
+	g.level = 99
+	for i in 10:
+		m._on_action("travel:%d" % i)
+		await wait(1.3)
+		check(m.region == "field" and m.ri == i and m.enemies.size() >= 30, "bölge %d: %s, canavar %d" % [i + 1, m.info.title, m.enemies.size()])
+		if i in [1, 3, 4, 6, 8]:
+			await shot("9_bolge_%d" % (i + 1))
+		m.player.position = m.info.spawns["dungeon"]
+		await wait(0.1)
+		m._on_action("interact")
+		await wait(1.3)
+		var has_boss = false
+		for x in m.enemies:
+			if x.boss: has_boss = true
+		check(m.region == "dungeon" and has_boss, "  zindan %d hazır" % (i + 1))
+	check(g.QUESTS.size() == 32, "görev sayısı %d" % g.QUESTS.size())
 	print("BİTTİ " + ("HATA VAR" if has_meta("failed") else "HEPSİ GEÇTİ"))
 	quit(1 if has_meta("failed") else 0)

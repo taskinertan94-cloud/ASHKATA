@@ -13,12 +13,11 @@ const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
 const POTION_PRICE := 15
 const PET_PRICE := 300
 
-const QUESTS := [
+const FIRST_QUESTS := [
 	{"text": "Ormanda 10 Kurt avla", "kind": "Kurt", "need": 10, "lv": 1, "xp": 150, "gold": 60},
 	{"text": "15 Yaban Domuzu avla", "kind": "Yaban Domuzu", "need": 15, "lv": 3, "xp": 1500, "gold": 120},
 	{"text": "20 Eşkıya avla", "kind": "Eşkıya", "need": 20, "lv": 5, "xp": 5000, "gold": 200},
 	{"text": "15 Ayı avla", "kind": "Ayı", "need": 15, "lv": 7, "xp": 12000, "gold": 300},
-	{"text": "Seviye 10 görevi: Kurt İni'nde Ulu Kurt'u yen", "kind": "Ulu Kurt", "need": 1, "lv": 10, "xp": 30000, "gold": 800, "perm": 5},
 ]
 
 var level := 1
@@ -36,9 +35,11 @@ var quest_i := 0
 var quest_count := 0
 var quest_active := false
 var hp := 100.0
+var QUESTS: Array = []
 
 
 func _ready() -> void:
+	QUESTS = build_quests()
 	load_game()
 	if equipped.is_empty() and inventory.is_empty():
 		equipped["2"] = {"slot": 2, "lv": 1, "plus": 0, "bonus": []}
@@ -230,6 +231,22 @@ func enchant(key: String) -> void:
 
 
 # ---------- Görevler ----------
+
+## Her bölgede bir av görevi ve her 10 seviyede bir boss görevi (kalıcı +%5 saldırı).
+func build_quests() -> Array:
+	var list: Array = FIRST_QUESTS.duplicate(true)
+	for i in World.REGIONS.size():
+		var def: Dictionary = World.REGIONS[i]
+		var lo := int(def.lv[0])
+		var hi := int(def.lv[1])
+		if i > 0:
+			var mob: Array = def.mobs[0]
+			list.append({"text": "%s: 30 %s avla" % [def.name, mob[0]], "kind": mob[0], "need": 30, "lv": lo, "xp": int(xp_needed(lo) * 0.4), "gold": lo * 25})
+			var mob2: Array = def.mobs[def.mobs.size() - 1]
+			list.append({"text": "%s: 30 %s avla" % [def.name, mob2[0]], "kind": mob2[0], "need": 30, "lv": lo + 5, "xp": int(xp_needed(lo + 5) * 0.4), "gold": (lo + 5) * 25})
+		list.append({"text": "Seviye %d görevi: %s bossunu yen (%s)" % [hi, def.dungeon, def.boss[0]], "kind": def.boss[0], "need": 1, "lv": hi, "xp": int(xp_needed(hi) * 0.6), "gold": hi * 80, "perm": 5})
+	return list
+
 
 func quest() -> Dictionary:
 	return QUESTS[quest_i] if quest_i < QUESTS.size() else {}

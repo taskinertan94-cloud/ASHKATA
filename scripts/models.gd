@@ -3,7 +3,7 @@ extends RefCounted
 ## Karakter ve canavar modelleri (basit parçalardan). Yüz yönü +Z.
 
 
-static func humanoid(root: Node3D, cloth: Color, skin: Color, accent: Color, hood: bool = false, s: float = 1.0) -> Dictionary:
+static func humanoid(root: Node3D, cloth: Color, skin: Color, accent: Color, hood: bool = false, s: float = 1.0, hair: bool = true) -> Dictionary:
 	var body := Art.pivot(root, Vector3.ZERO)
 	body.scale = Vector3.ONE * s
 	var legs: Array = []
@@ -28,7 +28,7 @@ static func humanoid(root: Node3D, cloth: Color, skin: Color, accent: Color, hoo
 		Art.box(body, Vector3(0.26, 0.2, 0.06), Vector3(0, 1.72, 0.18), Color("#0d0b10"))
 		for side in [-1, 1]:
 			Art.ball(body, 0.025, Vector3(0.06 * side, 1.75, 0.215), Color("#7fe8ff"), -1.0, 3.0)
-	else:
+	elif hair:
 		Art.ball(body, 0.18, Vector3(0, 1.8, -0.02), Color("#3a2a1e"), 0.22)
 	return {"body": body, "legs": legs, "arms": arms}
 
@@ -58,12 +58,52 @@ static func assassin(root: Node3D) -> Dictionary:
 	return p
 
 
-static func bandit(root: Node3D) -> Dictionary:
-	var p := humanoid(root, Color("#6b5137"), Color("#c99470"), Color("#3c2a1c"), false)
+static func bandit(root: Node3D, col: Color = Color("#6b5137"), s: float = 1.0) -> Dictionary:
+	var p := humanoid(root, col, Color("#c99470"), col.darkened(0.45), false, s)
 	var blade := Art.pivot(p.arms[1], Vector3(0, -0.62, 0.05))
 	Art.box(blade, Vector3(0.05, 0.04, 0.75), Vector3(0, 0, 0.4), Color("#b9c0c6"), 0.3, 0.8)
 	Art.box(blade, Vector3(0.2, 0.04, 0.04), Vector3(0, 0, 0.02), Color("#5a3d22"))
 	Art.box(p.body, Vector3(0.32, 0.12, 0.08), Vector3(0, 1.68, 0.16), Color("#3c2a1c"))
+	return p
+
+
+static func skeleton(root: Node3D, col: Color, s: float) -> Dictionary:
+	var p := humanoid(root, col.darkened(0.15), col, col.darkened(0.5), false, s, false)
+	for side in [-1, 1]:
+		Art.ball(p.body, 0.045, Vector3(0.065 * side, 1.74, 0.15), Color("#ff3a2a"), -1.0, 2.5)
+	for i in 4:
+		Art.box(p.body, Vector3(0.44, 0.03, 0.3), Vector3(0, 1.0 + i * 0.12, 0.02), col.darkened(0.3))
+	var blade := Art.pivot(p.arms[1], Vector3(0, -0.62, 0.05))
+	Art.box(blade, Vector3(0.05, 0.04, 0.7), Vector3(0, 0, 0.36), Color("#8a8a80"), 0.4, 0.7)
+	return p
+
+
+static func golem(root: Node3D, col: Color, s: float) -> Dictionary:
+	var p := humanoid(root, col, col.lightened(0.1), col.darkened(0.35), false, s, false)
+	for side in [-1, 1]:
+		Art.box(p.body, Vector3(0.36, 0.34, 0.4), Vector3(0.38 * side, 1.5, 0), col.darkened(0.15))
+		Art.box(p.arms[(side + 1) / 2], Vector3(0.24, 0.3, 0.24), Vector3(0, -0.6, 0), col.darkened(0.25))
+		Art.ball(p.body, 0.04, Vector3(0.06 * side, 1.74, 0.16), Color("#ffb03a"), -1.0, 3.0)
+	Art.box(p.body, Vector3(0.6, 0.5, 0.4), Vector3(0, 1.25, 0.05), col.darkened(0.1))
+	return p
+
+
+static func demon(root: Node3D, col: Color, s: float) -> Dictionary:
+	var p := humanoid(root, col, col.lightened(0.15), Color("#1a0a0a"), false, s, false)
+	for side in [-1, 1]:
+		var horn := Art.cyl(p.body, 0.0, 0.06, 0.3, Vector3(0.11 * side, 1.92, 0.0), Color("#e8dcc0"))
+		horn.rotation.z = -0.4 * side
+		Art.ball(p.body, 0.035, Vector3(0.065 * side, 1.75, 0.15), Color("#ffe03a"), -1.0, 3.0)
+		var wing := Art.box(p.body, Vector3(0.7, 0.5, 0.03), Vector3(0.45 * side, 1.5, -0.28), col.darkened(0.4))
+		wing.rotation.z = 0.5 * side
+	return p
+
+
+static func rogue(root: Node3D, col: Color, s: float) -> Dictionary:
+	var p := humanoid(root, col, Color("#c99470"), Color("#8a8aa0"), true, s)
+	for arm in p.arms:
+		var d := Art.pivot(arm, Vector3(0, -0.62, 0.05))
+		Art.box(d, Vector3(0.035, 0.015, 0.45), Vector3(0, 0, 0.25), Color("#c8d0e0"), 0.25, 0.9)
 	return p
 
 
@@ -73,6 +113,9 @@ static func quadruped(root: Node3D, col: Color, s: float, kind: String) -> Dicti
 	var dark := col.darkened(0.3)
 	var long := 1.1 if kind != "bear" else 0.9
 	var thick := 0.27 if kind == "wolf" else 0.36
+	if kind == "spider":
+		long = 0.5
+		thick = 0.34
 	var body := Art.capsule(b, thick, long, Vector3(0, 0.66, -0.05), col)
 	body.rotation.x = PI / 2
 	Art.ball(b, thick * 1.08, Vector3(0, 0.72, 0.3), col)
@@ -94,6 +137,14 @@ static func quadruped(root: Node3D, col: Color, s: float, kind: String) -> Dicti
 		snout.scale = Vector3(1.2, 1.2, 0.8)
 		Art.box(b, Vector3(0.08, 0.14, 0.9), Vector3(0, 1.0, 0.0), dark)
 	var legs: Array = []
+	if kind == "spider":
+		for i in 8:
+			var side := -1 if i < 4 else 1
+			var hip := Art.pivot(b, Vector3(0.25 * side, 0.6, 0.3 - (i % 4) * 0.2))
+			var leg := Art.capsule(hip, 0.05, 0.8, Vector3(0.3 * side, -0.25, 0), dark)
+			leg.rotation.z = 0.9 * side
+			legs.append(hip)
+		return {"body": b, "legs": legs, "head": head}
 	for z in [0.36, -0.42]:
 		for side in [-1, 1]:
 			var hip := Art.pivot(b, Vector3(0.17 * side * (1.3 if kind == "bear" else 1.0), 0.55, z))
