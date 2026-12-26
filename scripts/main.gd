@@ -1,7 +1,6 @@
 extends Node3D
 ## Oyunun ana döngüsü: bölgeler, hareket, savaş, ganimet, etkileşim.
 
-const SKILL_CD := [6.0, 8.0, 12.0]
 const CAM_OFFSET := Vector3(0, 9.5, 7.5)
 
 var world: Node3D
@@ -28,7 +27,15 @@ var respawns: Array = []
 var target: Enemy = null
 var atk_cd := 0.0
 var potion_cd := 0.0
-var skill_cd := [0.0, 0.0, 0.0]
+var skill_cd := [0.0, 0.0, 0.0, 0.0, 0.0]
+var stealth := 0.0
+var swift := 0.0
+var queue: Array = []
+var mounted := false
+var horse: Node3D
+var horse_rig: Rig
+var warned_horse := 0.0
+var was_hidden := false
 var attack_anim := 0.0
 var walk_phase := 0.0
 var save_t := 0.0
@@ -185,10 +192,14 @@ func _process(delta: float) -> void:
 	atk_cd -= dt
 	potion_cd -= dt
 	attack_anim = maxf(0.0, attack_anim - dt * 3.5)
-	for i in 3:
+	for i in 5:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - dt)
 		hud.cooldowns[i] = skill_cd[i]
-		hud.cooldown_max[i] = SKILL_CD[i]
+		hud.cooldown_max[i] = Game.skill_cd(i)
+	stealth = maxf(0.0, stealth - dt)
+	swift = maxf(0.0, swift - dt)
+	warned_horse -= dt
+	update_queue(dt)
 	var mv: Vector2 = hud.joy_vector
 	var kb := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if kb.length() > 0.1:
@@ -209,12 +220,28 @@ func _process(delta: float) -> void:
 	if prig:
 		prig.tick(dt)
 		if not dead:
-			if moving or approached:
+			if mounted:
+				prig.loop("sit")
+			elif moving or approached:
 				prig.loop("run", 1.15)
 			else:
 				prig.loop("idle")
+		if (stealth > 0.0) != was_hidden:
+			was_hidden = stealth > 0.0
+			for mi in prig.root.find_children("*", "MeshInstance3D", true, false):
+				mi.transparency = 0.6 if was_hidden else 0.0
 	else:
 		Models.animate_humanoid(pmodel, walk_phase, 1.0 if (moving or approached) else 0.0, attack_anim)
+	if mounted:
+		if horse_rig:
+			horse_rig.loop("run" if (moving or approached) else "idle", 1.2)
+		if moving:
+			Game.stamina = maxf(0.0, Game.stamina - 1.2 * dt)
+		if Game.stamina <= 0.0:
+			Game.message.emit("Atın yoruldu. Saman ver ya da dinlendir.")
+			set_mounted(false)
+	else:
+		Game.stamina = minf(100.0, Game.stamina + 3.0 * dt)
 	Game.mana = minf(Game.max_mana(), Game.mana + (25.0 if info.get("safe", false) else 5.0) * dt)
 	update_enemies(dt)
 	update_arrows(dt)
@@ -238,7 +265,12 @@ func _process(delta: float) -> void:
 
 
 func speed() -> float:
-	return 6.2 * (1.0 + Game.bonus(5) / 100.0)
+	var v := 6.2 * (1.0 + Game.bonus(5) / 100.0)
+	if swift > 0.0:
+		v *= 1.4
+	if mounted:
+		v *= Game.horse_speed()
+	return v
 
 
 func face(dir: Vector3) -> void:
@@ -303,6 +335,11 @@ func pick_target() -> void:
 func try_attack(dt: float, moving: bool) -> bool:
 	if target == null:
 		return false
+	if mounted and Game.horse_lv < 11:
+		if warned_horse <= 0.0:
+			warned_horse = 3.0
+			Game.message.emit("Acemi atın üstünde saldıramazsın (at Sv 11 gerekir)")
+		return false
 	var d := flat(target.position, player.position)
 	var reach := 2.3 if Game.weapon == 0 else 11.0
 	if d > reach:
@@ -337,6 +374,10 @@ func damage(e: Enemy, amount: float, col: Color = Color.WHITE) -> void:
 	var crit := randf() * 100.0 < Game.crit_chance()
 	if crit:
 		amount *= 1.8
+	if stealth > 0.0:
+		amount *= 3.0
+		crit = true
+		stealth = 0.0
 	amount = roundf(amount)
 	e.take_hit(amount)
 	sparks(e.global_position + Vector3(0, e.height * 0.5, 0), Color("#ffd25a") if crit else Color("#ff6a4a"), 14 if crit else 8)
@@ -362,6 +403,8 @@ func kill(e: Enemy) -> void:
 		target = null
 	drop(e.position, "gold", {"n": e.gold_reward()})
 	Game.quest_kill(e.kind)
+	if mounted:
+		Game.add_horse_xp(1)
 	Game.add_xp(e.xp_reward())
 	drop_rewards(e)
 	if e.camp >= 0:
@@ -374,7 +417,7 @@ func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
 	if e.metin:
 		for k in (2 if randf() < 0.2 else 1):
-			drop(e.position, "book", {"s": randi() % 3})
+			drop(e.position, "book", {"s": Game.random_book()})
 		if randf() < 0.4:
 			drop(e.position, "item", Game.make_item(e.level, 2.0))
 		for k in 1 + randi() % 2:
@@ -388,11 +431,11 @@ func drop_rewards(e: Enemy) -> void:
 		return
 	if e.boss:
 		if randf() < 0.5:
-			drop(e.position, "book", {"s": randi() % 3})
+			drop(e.position, "book", {"s": Game.random_book()})
 		if randf() < 0.15:
 			drop(e.position, "soul")
 	elif randf() < 0.002:
-		drop(e.position, "book", {"s": randi() % 3})
+		drop(e.position, "book", {"s": Game.random_book()})
 	var item_chance := 0.6 if e.boss else (0.03 if dungeon else 0.015) * (2.0 if e.elite else 1.0)
 	if randf() < item_chance:
 		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
@@ -431,7 +474,7 @@ func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
 			for k in 3:
 				Art.cyl(n, 0.12, 0.12, 0.04, Vector3(randf_range(-0.15, 0.15), -0.3 + k * 0.05, randf_range(-0.15, 0.15)), lcol, 0.3, 1.2)
 		"book":
-			label = "Beceri Kitabı: " + Game.SKILL_NAMES[int(item.s)]
+			label = "Beceri Kitabı: " + Game.book_name(int(item.s))
 			lcol = Color("#c88aff")
 			Art.box(n, Vector3(0.36, 0.1, 0.28), Vector3.ZERO, Color("#6a2a8a"), 0.6, 0.0, 1.2)
 		"soul":
@@ -473,7 +516,7 @@ func update_loot(dt: float) -> void:
 				hud.floater(n.position + Vector3.UP, "+%d altın" % int(l.item.n), Color("#ffd25a"))
 			"book":
 				Game.books[int(l.item.s)] += 1
-				Game.message.emit("Beceri Kitabı: " + Game.SKILL_NAMES[int(l.item.s)])
+				Game.message.emit("Beceri Kitabı: " + Game.book_name(int(l.item.s)))
 			"soul":
 				Game.soul_stones += 1
 				Game.message.emit("Ruh Taşı!")
@@ -491,13 +534,13 @@ func update_loot(dt: float) -> void:
 		Game.changed.emit()
 
 
-func shoot(e: Enemy, amount: float) -> void:
+func shoot(e: Enemy, amount: float, col: Color = Color("#c9975a"), on_hit: Callable = Callable()) -> void:
 	var n := Node3D.new()
 	world.add_child(n)
-	n.position = player.position + Vector3(0, 1.3, 0)
-	Art.box(n, Vector3(0.04, 0.04, 0.7), Vector3.ZERO, Color("#c9975a"))
+	n.position = player.position + Vector3(0, 1.3 + (0.9 if mounted else 0.0), 0)
+	Art.box(n, Vector3(0.04, 0.04, 0.7), Vector3.ZERO, col, 0.5, 0.0, 0.0 if col == Color("#c9975a") else 2.5)
 	Art.box(n, Vector3(0.1, 0.02, 0.12), Vector3(0, 0, -0.32), Color("#d9404f"))
-	arrows.append({"node": n, "target": e, "dmg": amount})
+	arrows.append({"node": n, "target": e, "dmg": amount, "on_hit": on_hit})
 
 
 func update_arrows(dt: float) -> void:
@@ -511,6 +554,9 @@ func update_arrows(dt: float) -> void:
 		var aim: Vector3 = e.global_position + Vector3(0, e.height * 0.5, 0)
 		var v := aim - n.position
 		if v.length() < 0.6:
+			var cb: Callable = a.on_hit
+			if cb.is_valid():
+				cb.call(e)
 			damage(e, a.dmg)
 			n.queue_free()
 			arrows.erase(a)
@@ -521,7 +567,7 @@ func update_arrows(dt: float) -> void:
 
 func update_enemies(dt: float) -> void:
 	for e in enemies.duplicate():
-		var hit: float = e.tick(dt, player.position, dead)
+		var hit: float = e.tick(dt, player.position, dead or stealth > 0.0)
 		if hit > 0.0:
 			hurt(hit)
 		if e.metin and e.wave_request > 0:
@@ -562,6 +608,9 @@ func update_respawns(dt: float) -> void:
 func hurt(amount: float) -> void:
 	if dead or invuln > 0.0:
 		return
+	if swift > 0.0 and randf() < 0.2:
+		hud.floater(player.position + Vector3(0, 2.2, 0), "Kaçındı", Color("#9affc0"))
+		return
 	shake = maxf(shake, 0.12)
 	Game.hp -= amount
 	if prig and prig.lock <= 0.0 and randf() < 0.3:
@@ -572,6 +621,7 @@ func hurt(amount: float) -> void:
 
 
 func die() -> void:
+	set_mounted(false)
 	dead = true
 	Game.hp = 0.0
 	Game.death_penalty()
@@ -641,19 +691,23 @@ func _on_action(id: String) -> void:
 			Game.changed.emit()
 		"potion":
 			use_potion()
-		"skill0":
-			skill_shadow_step()
-		"skill1":
-			skill_storm()
-		"skill2":
-			skill_poison()
+		"mount":
+			toggle_mount()
 		"interact":
 			do_interact()
 		"pet_bought":
 			make_pet()
 		_:
-			if id.begins_with("travel:"):
-				ri = int(id.substr(7))
+			if id.begins_with("skill"):
+				cast(int(id.substr(5)))
+			elif id.begins_with("travel:"):
+				var to := int(id.substr(7))
+				var cost := Game.teleport_cost(to)
+				if Game.gold < cost:
+					Game.message.emit("Işınlanmak için %d altın gerekir" % cost)
+					return
+				Game.gold -= cost
+				ri = to
 				load_region("field", region)
 
 
@@ -667,16 +721,70 @@ func use_potion() -> void:
 	Game.changed.emit()
 
 
+# ---------- Binek ----------
+
+func toggle_mount() -> void:
+	if Game.horse_lv <= 0:
+		Game.message.emit("Atın yok. Köydeki Seyis'ten alabilirsin (Sv %d)." % Game.HORSE_LV_REQ)
+		return
+	if not mounted and Game.stamina < 10.0:
+		Game.message.emit("Atın çok yorgun. Saman ver.")
+		return
+	set_mounted(not mounted)
+
+
+func set_mounted(on: bool) -> void:
+	if on == mounted:
+		return
+	mounted = on
+	if on:
+		horse = Node3D.new()
+		player.add_child(horse)
+		horse_rig = Assets.rig("horse_white" if Game.horse_lv >= 21 else "horse", horse)
+		if prig:
+			prig.root.position.y = 1.45
+			prig.root.position.z = -0.25
+		effect(player.position, Color("#ffe08a"), 1.6)
+	else:
+		if horse:
+			horse.queue_free()
+		horse = null
+		horse_rig = null
+		if prig:
+			prig.root.position = Vector3.ZERO
+	Game.changed.emit()
+
+
+# ---------- Skiller ----------
+
+func update_queue(dt: float) -> void:
+	for q in queue.duplicate():
+		q[0] -= dt
+		if q[0] <= 0.0:
+			queue.erase(q)
+			var cb: Callable = q[1]
+			if cb.is_valid():
+				cb.call()
+
+
 func skill_ready(i: int) -> bool:
+	if Game.group < 0:
+		Game.message.emit("Seviye %d olunca Yaşlı Kam'dan bir yol seç" % Game.GROUP_LV)
+		return false
 	if skill_cd[i] > 0.0:
 		return false
 	if info.get("safe", false):
 		Game.message.emit("Köyde savaşamazsın")
 		return false
+	if mounted and Game.horse_lv < 21:
+		Game.message.emit("At üstünde skill için Savaş Atı (Sv 21) gerekir")
+		return false
 	if Game.mana < Game.skill_cost(i):
 		Game.message.emit("Ruh gücün yetersiz")
 		return false
 	Game.mana -= Game.skill_cost(i)
+	skill_cd[i] = Game.skill_cd(i)
+	skill_heal()
 	return true
 
 
@@ -687,68 +795,147 @@ func skill_heal() -> void:
 	hud.floater(player.position + Vector3(0, 2.4, 0), "+%d" % int(amount), Color("#7ddc6a"))
 
 
-func skill_shadow_step() -> void:
-	if not skill_ready(0):
-		return
+func need_target(reach: float) -> bool:
 	pick_target()
-	if target == null or flat(target.position, player.position) > 10.0:
+	if target == null or flat(target.position, player.position) > reach:
 		Game.message.emit("Yakında hedef yok")
+		return false
+	return true
+
+
+func cast(i: int) -> void:
+	var needs := {0: [0, 10.0], 1: [0, 4.0], 5: [1, 12.0], 6: [1, 14.0], 7: [1, 13.0], 9: [1, 13.0]}
+	var id := maxi(Game.group, 0) * 5 + i
+	if needs.has(id) and Game.group >= 0 and not need_target(needs[id][1]):
 		return
-	skill_cd[0] = SKILL_CD[0]
-	skill_heal()
+	if not skill_ready(i):
+		return
+	var p := Game.attack_power() * Game.skill_mult(i)
+	match id:
+		0: skill_ambush(p)
+		1: skill_fast(p)
+		2: skill_spin(p)
+		3: skill_stealth()
+		4: skill_poison_cloud(p)
+		5: skill_multi(p)
+		6: skill_rain(p)
+		7: skill_fire(p)
+		8: skill_step()
+		9: skill_poison_arrow(p)
+
+
+func skill_ambush(p: float) -> void:
 	if prig:
 		prig.action("dash", 1.8, 0.6)
-	var dir := (target.position - player.position)
+	var dir := target.position - player.position
 	dir.y = 0
 	var dest := push_out(target.position - dir.normalized() * 1.3)
 	effect(player.position, Color("#9a6cff"), 1.4)
 	if not blocked(dest):
 		player.position = dest
 	face(dir)
-	attack_anim = 1.0
 	effect(player.position, Color("#9a6cff"), 1.6)
-	damage(target, Game.attack_power() * 2.6 * Game.skill_mult(0), Color("#c9a6ff"))
+	damage(target, p * 2.6, Color("#c9a6ff"))
 
 
-func skill_storm() -> void:
-	if not skill_ready(1):
-		return
-	skill_cd[1] = SKILL_CD[1]
-	skill_heal()
-	attack_anim = 1.0
+func skill_fast(p: float) -> void:
+	var t := target
+	face(t.position - player.position)
+	for h in 4:
+		queue.append([h * 0.13, func():
+			if is_instance_valid(t) and not t.dead:
+				if prig:
+					prig.action(["attack", "attack2", "attack3"][h % 3], 2.4, 0.5)
+				slash(player.position, player.rotation.y, Color("#ffd0d0"))
+				damage(t, p * 0.75, Color("#ffd0d0"))])
+
+
+func skill_spin(p: float) -> void:
 	if prig:
-		prig.action("spin" if Game.weapon == 0 else "shoot", 1.5, 0.8)
+		prig.action("spin", 1.5, 0.8)
 	shake = 0.2
-	if Game.weapon == 0:
-		effect(player.position, Color("#dfe6ee"), 3.6)
-		for k in 4:
-			slash(player.position, player.rotation.y + k * PI / 2, Color("#dfe6ee"))
-		for e in enemies.duplicate():
-			if flat(e.position, player.position) < 3.8:
-				damage(e, Game.attack_power() * 1.7 * Game.skill_mult(1))
-	else:
-		var center := target.position if target else player.position - player.basis.z * -5.0
-		effect(center, Color("#ffcf6a"), 4.0)
-		for e in enemies.duplicate():
-			if flat(e.position, center) < 4.2:
-				damage(e, Game.attack_power() * 1.5 * Game.skill_mult(1))
+	effect(player.position, Color("#dfe6ee"), 3.6)
+	for k in 4:
+		slash(player.position, player.rotation.y + k * PI / 2, Color("#dfe6ee"))
+	for e in enemies.duplicate():
+		if flat(e.position, player.position) < 3.8:
+			damage(e, p * 1.7)
 
 
-func skill_poison() -> void:
-	if not skill_ready(2):
-		return
-	skill_cd[2] = SKILL_CD[2]
-	skill_heal()
+func skill_stealth() -> void:
+	stealth = 8.0
+	effect(player.position, Color("#9a6cff"), 2.0)
+	sparks(player.position + Vector3(0, 1.0, 0), Color("#9a6cff"), 20, 3.0)
+	Game.message.emit("Görünmezsin: sonraki vuruşun 3 kat")
+
+
+func skill_poison_cloud(p: float) -> void:
 	if prig:
 		prig.action("cast", 1.3, 0.8)
 	sparks(player.position + Vector3(0, 0.5, 0), Color("#7ddc4a"), 24, 5.0)
 	effect(player.position, Color("#7ddc4a"), 5.5)
+	poison_area(player.position, 5.8, p * 0.45, Color("#7ddc4a"))
+
+
+func poison_area(center: Vector3, radius: float, dps: float, _col: Color) -> void:
 	for e in enemies:
-		if flat(e.position, player.position) < 5.8:
+		if flat(e.position, center) < radius:
 			e.poison_t = 6.0
-			e.poison_dps = Game.attack_power() * 0.45 * Game.skill_mult(2)
+			e.poison_dps = dps
 			if e.state == 0 and not e.metin:
 				e.state = 1
+
+
+func skill_multi(p: float) -> void:
+	var t := target
+	face(t.position - player.position)
+	for h in 5:
+		queue.append([h * 0.1, func():
+			if is_instance_valid(t) and not t.dead:
+				if prig:
+					prig.action("shoot", 2.6, 0.4)
+				shoot(t, p * 0.55, Color("#9adfff"))])
+
+
+func skill_rain(p: float) -> void:
+	if prig:
+		prig.action("shoot", 1.4, 0.8)
+	var center := target.position
+	shake = 0.15
+	effect(center, Color("#ffcf6a"), 4.0)
+	sparks(center + Vector3(0, 3.0, 0), Color("#ffcf6a"), 30, 2.0)
+	for e in enemies.duplicate():
+		if flat(e.position, center) < 4.2:
+			damage(e, p * 1.5)
+
+
+func skill_fire(p: float) -> void:
+	if prig:
+		prig.action("shoot", 1.5, 0.7)
+	face(target.position - player.position)
+	shoot(target, p * 1.8, Color("#ff7a2a"), func(e):
+		effect(e.position, Color("#ff7a2a"), 3.0)
+		sparks(e.position + Vector3(0, 1, 0), Color("#ff7a2a"), 30, 5.0)
+		shake = 0.2
+		for o in enemies.duplicate():
+			if o != e and flat(o.position, e.position) < 3.0:
+				damage(o, p * 0.9, Color("#ffb070"))
+		poison_area(e.position, 3.0, p * 0.3, Color("#ff7a2a")))
+
+
+func skill_step() -> void:
+	swift = 10.0
+	effect(player.position, Color("#9affc0"), 2.0)
+	Game.message.emit("Hafif Adım: hızlandın")
+
+
+func skill_poison_arrow(p: float) -> void:
+	if prig:
+		prig.action("shoot", 1.5, 0.7)
+	face(target.position - player.position)
+	shoot(target, p * 1.1, Color("#7ddc4a"), func(e):
+		effect(e.position, Color("#7ddc4a"), 3.0)
+		poison_area(e.position, 3.2, p * 0.5, Color("#7ddc4a")))
 
 
 ## Hançer savuruşu: oyuncunun önünde parlayan yay.
@@ -845,10 +1032,15 @@ func do_interact() -> void:
 			hud.open_shop()
 		"pet":
 			hud.open_pet()
+		"horse":
+			hud.open_horse()
 		"quest":
 			hud.open_quest()
 		"map":
 			hud.open_map()
+		"gate":
+			ri = 0
+			load_region("field", region)
 		"to_field":
 			load_region("field", region)
 		"to_town":

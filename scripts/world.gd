@@ -277,10 +277,12 @@ static func build_town(root: Node3D) -> Dictionary:
 		{"name": "Demirci", "pos": smith + Vector3(1.4, 0, 2.2), "act": "smith", "model": "barbarian"},
 		{"name": "Tüccar", "pos": shop + Vector3(-1.6, 0, 0), "act": "shop", "model": "rogue"},
 		{"name": "Terbiyeci", "pos": pet + Vector3(2.6, 0, 0.4), "act": "pet", "model": "knight"},
+		{"name": "Seyis", "pos": pet + Vector3(1.0, 0, -3.6), "act": "horse", "model": "rogue", "tint": Color("#c8a888")},
+		{"name": "Işınlayıcı", "pos": Vector3(4.5, 0, -12.5), "act": "map", "model": "mage", "tint": Color("#a0b8ff")},
 		{"name": "Yaşlı Kam", "pos": elder, "act": "quest", "model": "mage"},
 	]
 	for n in npcs:
-		npc(root, n.model, n.pos)
+		npc(root, n.model, n.pos, n.get("tint", Color.WHITE))
 		Art.label(root, n.name, n.pos + Vector3(0, 2.6, 0), 44, Color("#ffe08a"))
 		circles.append(Vector3(n.pos.x, n.pos.z, 0.6))
 	# Kapı ve nöbetçiler
@@ -290,8 +292,8 @@ static func build_town(root: Node3D) -> Dictionary:
 		npc(root, "knight", gate + Vector3(x * 1.5, 0, 1.0))
 		circles.append(Vector3(x * 1.5, -16, 0.6))
 	Art.box(root, Vector3(6.4, 0.8, 1.1), gate + Vector3(0, 4.4, 0), Color("#5a3a26"))
-	Art.label(root, "Harita  •  Bölgeler", gate + Vector3(0, 5.6, 0), 46)
-	npcs.append({"name": "Harita", "pos": gate + Vector3(0, 0, 1.5), "act": "map"})
+	Art.label(root, "Altay Ormanı  (Sv 1-10)", gate + Vector3(0, 5.6, 0), 46)
+	npcs.append({"name": "Altay Ormanı", "pos": gate + Vector3(0, 0, 1.5), "act": "gate"})
 	circles.append(Vector3(-2.6, -17, 0.7))
 	circles.append(Vector3(2.6, -17, 0.7))
 	# Çit

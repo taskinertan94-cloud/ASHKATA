@@ -6,6 +6,7 @@ config_version=5
 config/name="ASHKATA"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon_512.png"
 
 [autoload]
 

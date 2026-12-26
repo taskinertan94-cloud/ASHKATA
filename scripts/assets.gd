@@ -11,7 +11,7 @@ const PLAYER := {
 	"idle": "Idle", "walk": "Walking_A", "run": "Running_A",
 	"attack": "Dualwield_Melee_Attack_Slice", "attack2": "Dualwield_Melee_Attack_Chop", "attack3": "Dualwield_Melee_Attack_Stab",
 	"shoot": "1H_Ranged_Shoot", "dash": "Dodge_Forward", "spin": "2H_Melee_Attack_Spinning",
-	"cast": "Spellcast_Shoot", "hit": "Hit_A", "death": "Death_A", "cheer": "Cheer",
+	"cast": "Spellcast_Shoot", "hit": "Hit_A", "death": "Death_A", "cheer": "Cheer", "sit": "Sit_Chair_Idle",
 }
 
 
@@ -37,6 +37,8 @@ static func models() -> Dictionary:
 		"skeleton_mage": {"path": "res://assets/characters/skeleton_mage.glb", "scale": 0.7, "anims": HUMAN},
 		"skeleton_warrior": {"path": "res://assets/characters/skeleton_warrior.glb", "scale": 0.72, "anims": HUMAN},
 		"wolf": {"path": "res://assets/animals/wolf.glb", "scale": 0.38, "anims": animal("AnimalArmature|", "Attack")},
+		"horse": {"path": "res://assets/animals/horse.glb", "scale": 0.55, "anims": animal("AnimalArmature|", "Attack_Headbutt")},
+		"horse_white": {"path": "res://assets/animals/horse_white.glb", "scale": 0.58, "anims": animal("AnimalArmature|", "Attack_Headbutt")},
 		"fox": {"path": "res://assets/animals/fox.glb", "scale": 0.22, "anims": animal("AnimalArmature|", "Attack")},
 		"stag": {"path": "res://assets/animals/stag.glb", "scale": 0.36, "anims": animal("AnimalArmature|", "Attack_Headbutt")},
 		"bull": {"path": "res://assets/animals/bull.glb", "scale": 0.3, "anims": animal("AnimalArmature|", "Attack_Headbutt")},
@@ -78,7 +80,7 @@ static func rig(key: String, parent: Node3D, tint: Color = Color.WHITE, size: fl
 	var players := n.find_children("*", "AnimationPlayer", true, false)
 	if not players.is_empty():
 		r.ap = players[0]
-		for s in ["idle", "walk", "run", "spin"]:
+		for s in ["idle", "walk", "run", "spin", "sit"]:
 			var nm: String = r.anims.get(s, "")
 			if nm != "" and r.ap.has_animation(nm):
 				r.ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR

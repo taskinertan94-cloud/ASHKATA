@@ -40,6 +40,8 @@ jobs:
           mkdir -p build
           /tmp/Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Web" build/index.html
           test -s build/index.wasm && test -s build/index.pck
+          ls build
+          test -s build/index.service.worker.js
           echo "${GITHUB_SHA::7}" > build/surum.txt
       - uses: actions/upload-pages-artifact@v3
         with:

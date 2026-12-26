@@ -6,20 +6,37 @@ signal message(text: String)
 
 const SAVE_PATH := "user://ashkata_save.json"
 const MAX_LEVEL := 99
-const SLOTS := ["Kask", "Zırh", "Hançer", "Yay", "Ayakkabı", "Bilezik", "Küpe"]
+const SLOTS := ["Kask", "Zırh", "Hançer", "Yay", "Ayakkabı", "Bilezik", "Küpe", "Kolye"]
 const BONUS_NAMES := ["Saldırı %", "Can %", "Kritik %", "XP %", "Can çalma", "Hız %"]
 const BONUS_RANGE := [[2, 10], [2, 10], [1, 6], [2, 8], [1, 5], [2, 6]]
 const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
 const RARITY_NAMES := ["Sıradan", "Büyülü", "Nadir", "Efsanevi"]
 const RARITY_COLORS := ["#e8e4d8", "#6aa8ff", "#ffd94a", "#ff8a2a"]
 const RARITY_MULT := [1.0, 1.05, 1.15, 1.35]
-const SKILL_COST := [15.0, 25.0, 30.0]
-const SKILL_NAMES := ["Gölge Adımı", "Bıçak Fırtınası", "Zehir Bulutu"]
-const SKILL_DESC := ["Hedefin arkasına ışınlanıp ağır vurur", "Çevrendeki herkese savrulur (yayla: ok yağmuru)", "Etrafındaki düşmanları zehirler"]
+## Metin2 usulü iki yol; her yolda 5 skill: [ad, açıklama, ruh, bekleme, ikon]
+const GROUPS := [
+	{"name": "Bıçak Dövüşü", "weapon": 0, "skills": [
+		["Pusu", "Hedefin arkasına geçip ağır vurur", 15.0, 6.0, "icon_shadow"],
+		["Hızlı Saldırı", "Hedefe 4 seri darbe", 18.0, 7.0, "icon_attack"],
+		["Bıçak Çevirme", "Çevrendeki herkese savrulur", 25.0, 8.0, "icon_storm"],
+		["Kamuflaj", "8 sn görünmez olursun; sonraki vuruş 3 kat", 30.0, 20.0, "icon_stealth"],
+		["Zehirli Bulut", "Etrafındaki düşmanları zehirler", 30.0, 12.0, "icon_poison"]]},
+	{"name": "Okçuluk", "weapon": 1, "skills": [
+		["Tekrarlanan Atış", "Hedefe 5 hızlı ok", 15.0, 6.0, "icon_multi"],
+		["Ok Yağmuru", "Bölgeye ok yağdırır", 25.0, 8.0, "icon_rain"],
+		["Ateşli Ok", "Patlayan ateşli ok; yakar", 25.0, 9.0, "icon_fire"],
+		["Hafif Adım", "10 sn %40 hız ve %20 kaçınma", 20.0, 18.0, "icon_step"],
+		["Zehirli Ok", "Hedefi ve yanındakileri zehirler", 25.0, 10.0, "icon_poison"]]},
+]
+const GROUP_LV := 5
 const MASTER_LV := 17
 const BOOK_MAX := 26
 const GRAND_MAX := 36
-const INV_SIZE := 45
+const PERFECT := 37
+const INV_SIZE := 90
+const HORSE_PRICE := 500
+const HORSE_LV_REQ := 10
+const HAY_PRICE := 10
 const POTION_PRICE := 15
 const PET_PRICE := 300
 
@@ -45,10 +62,15 @@ var quest_i := 0
 var quest_count := 0
 var quest_active := false
 var hp := 100.0
-var skill_lv := [1, 1, 1]
+var group := -1
+var skill_lv := [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 var skill_points := 0
-var books := [0, 0, 0]
+var books := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 var soul_stones := 0
+var horse_lv := 0
+var horse_xp := 0
+var stamina := 100.0
+var hay := 0
 var mana := 100.0
 var QUESTS: Array = []
 
@@ -115,7 +137,8 @@ func item_stats(it: Dictionary) -> Dictionary:
 		3: return {"atk": (lv * 2.6 + 5.0) * m, "hp": 0.0}
 		4: return {"atk": 0.0, "hp": (lv * 4.0 + 8.0) * m}
 		5: return {"atk": (lv * 1.0 + 2.0) * m, "hp": 0.0}
-		_: return {"atk": lv * 0.6 * m, "hp": (lv * 3.0 + 5.0) * m}
+		6: return {"atk": lv * 0.6 * m, "hp": (lv * 3.0 + 5.0) * m}
+		_: return {"atk": lv * 0.5 * m, "hp": (lv * 4.0 + 6.0) * m}
 
 
 func gear(stat: String) -> float:
@@ -193,6 +216,21 @@ func item_desc(it: Dictionary) -> String:
 	return ", ".join(parts_txt)
 
 
+## Kuşanılı eşyayla karşılaştırma: "Saldırı +12, Can -30" gibi.
+func item_compare(it: Dictionary) -> String:
+	var key := str(int(it.slot))
+	var mine := item_stats(it)
+	var cur := {"atk": 0.0, "hp": 0.0}
+	if equipped.has(key):
+		cur = item_stats(equipped[key])
+	var out: Array = []
+	for stat in [["atk", "Saldırı"], ["hp", "Can"]]:
+		var d := int(mine[stat[0]] - cur[stat[0]])
+		if d != 0:
+			out.append("%s %s%d" % [stat[1], "+" if d > 0 else "", d])
+	return "Kuşanılıya göre: " + (", ".join(out) if not out.is_empty() else "aynı")
+
+
 func equip(index: int) -> void:
 	var it: Dictionary = inventory[index]
 	if int(it.lv) > level:
@@ -266,44 +304,71 @@ func enchant(key: String) -> void:
 
 # ---------- Skiller (Metin2 usulü) ----------
 
-## 1-16 normal, 17 = M1 ... 26 = M10, 27 = G1 ... 36 = G10
+func k(i: int) -> int:
+	return maxi(group, 0) * 5 + i
+
+
+func skill(i: int) -> Array:
+	return GROUPS[maxi(group, 0)].skills[i]
+
+
+func skill_name(i: int) -> String:
+	return skill(i)[0]
+
+
+func choose_group(g: int) -> void:
+	if group >= 0 or level < GROUP_LV:
+		return
+	group = g
+	weapon = int(GROUPS[g].weapon)
+	message.emit("%s yolunu seçtin!" % GROUPS[g].name)
+	changed.emit()
+
+
+## 1-16 normal, 17 = M1 ... 26 = M10, 27 = G1 ... 36 = G10, 37 = P
 func skill_label(i: int) -> String:
-	var lv: int = skill_lv[i]
+	var lv: int = skill_lv[k(i)]
 	if lv < MASTER_LV:
 		return str(lv)
 	if lv <= BOOK_MAX:
 		return "M%d" % (lv - MASTER_LV + 1)
-	return "G%d" % (lv - BOOK_MAX)
+	if lv <= GRAND_MAX:
+		return "G%d" % (lv - BOOK_MAX)
+	return "P"
 
 
 func skill_mult(i: int) -> float:
-	return 1.0 + 0.07 * (int(skill_lv[i]) - 1)
+	return 1.0 + 0.07 * (int(skill_lv[k(i)]) - 1)
 
 
 func skill_cost(i: int) -> float:
-	return SKILL_COST[i] * (1.0 + 0.02 * (int(skill_lv[i]) - 1))
+	return float(skill(i)[2]) * (1.0 + 0.02 * (int(skill_lv[k(i)]) - 1))
+
+
+func skill_cd(i: int) -> float:
+	return float(skill(i)[3]) * (1.0 - 0.006 * (int(skill_lv[k(i)]) - 1))
 
 
 func add_skill_point(i: int) -> void:
-	if skill_points <= 0 or int(skill_lv[i]) >= MASTER_LV:
+	if group < 0 or skill_points <= 0 or int(skill_lv[k(i)]) >= MASTER_LV:
 		return
 	skill_points -= 1
-	skill_lv[i] = int(skill_lv[i]) + 1
-	if int(skill_lv[i]) == MASTER_LV:
-		message.emit("%s Master oldu! Artık kitapla gelişir." % SKILL_NAMES[i])
+	skill_lv[k(i)] = int(skill_lv[k(i)]) + 1
+	if int(skill_lv[k(i)]) == MASTER_LV:
+		message.emit("%s Master oldu! Artık kitapla gelişir." % skill_name(i))
 	changed.emit()
 
 
 func book_chance(i: int) -> int:
-	var lv: int = skill_lv[i]
+	var lv: int = skill_lv[k(i)]
 	if lv < MASTER_LV or lv >= BOOK_MAX:
 		return 0
 	return 70 - (lv - MASTER_LV) * 6
 
 
 func read_book(i: int) -> void:
-	var lv: int = skill_lv[i]
-	if books[i] <= 0:
+	var lv: int = skill_lv[k(i)]
+	if books[k(i)] <= 0:
 		message.emit("Bu skillin kitabı yok. Metin taşlarından düşer.")
 		return
 	if lv < MASTER_LV:
@@ -312,33 +377,98 @@ func read_book(i: int) -> void:
 	if lv >= BOOK_MAX:
 		message.emit("Kitapla en üst seviyeye ulaştın. Ruh Taşı gerekir.")
 		return
-	books[i] -= 1
+	books[k(i)] -= 1
 	if randi() % 100 < book_chance(i):
-		skill_lv[i] = lv + 1
-		message.emit("Kitabı okudun: %s %s" % [SKILL_NAMES[i], skill_label(i)])
+		skill_lv[k(i)] = lv + 1
+		message.emit("Kitabı okudun: %s %s" % [skill_name(i), skill_label(i)])
 	else:
 		message.emit("Kitap yandı! Bir şey öğrenemedin.")
 	changed.emit()
 
 
 func soul_chance(i: int) -> int:
-	var lv: int = skill_lv[i]
-	if lv < BOOK_MAX or lv >= GRAND_MAX:
+	var lv: int = skill_lv[k(i)]
+	if lv < BOOK_MAX or lv >= PERFECT:
 		return 0
+	if lv == GRAND_MAX:
+		return 15
 	return 45 - (lv - BOOK_MAX) * 4
 
 
 func read_soul(i: int) -> void:
-	var lv: int = skill_lv[i]
-	if soul_stones <= 0 or lv < BOOK_MAX or lv >= GRAND_MAX:
+	var lv: int = skill_lv[k(i)]
+	if soul_stones <= 0 or lv < BOOK_MAX or lv >= PERFECT:
 		return
 	soul_stones -= 1
 	if randi() % 100 < soul_chance(i):
-		skill_lv[i] = lv + 1
-		message.emit("Ruh Taşı işe yaradı: %s %s" % [SKILL_NAMES[i], skill_label(i)])
+		skill_lv[k(i)] = lv + 1
+		message.emit("Ruh Taşı işe yaradı: %s %s" % [skill_name(i), skill_label(i)])
 	else:
 		message.emit("Ruh Taşı parçalandı...")
 	changed.emit()
+
+
+## Kitap düşerken seçilen yolun skillerinden biri gelir.
+func random_book() -> int:
+	return maxi(group, 0) * 5 + randi() % 5
+
+
+func book_name(idx: int) -> String:
+	return GROUPS[idx / 5].skills[idx % 5][0]
+
+
+# ---------- Binek (at) ----------
+
+func horse_tier() -> String:
+	if horse_lv <= 0:
+		return "Atın yok"
+	if horse_lv <= 10:
+		return "Acemi At"
+	if horse_lv <= 20:
+		return "Zırhlı At"
+	return "Savaş Atı"
+
+
+func horse_speed() -> float:
+	return 1.45 + 0.02 * horse_lv
+
+
+func horse_xp_needed() -> int:
+	return 15 + horse_lv * 10
+
+
+func add_horse_xp(n: int) -> void:
+	if horse_lv <= 0 or horse_lv >= 21:
+		return
+	horse_xp += n
+	while horse_lv < 21 and horse_xp >= horse_xp_needed():
+		horse_xp -= horse_xp_needed()
+		horse_lv += 1
+		message.emit("Atın seviye atladı: %d (%s)" % [horse_lv, horse_tier()])
+	changed.emit()
+
+
+func buy_horse() -> void:
+	if horse_lv > 0 or level < HORSE_LV_REQ or gold < HORSE_PRICE:
+		return
+	gold -= HORSE_PRICE
+	horse_lv = 1
+	stamina = 100.0
+	hay += 5
+	message.emit("Artık bir atın var! Binek tuşuyla bin.")
+	changed.emit()
+
+
+func feed_horse() -> void:
+	if hay <= 0 or stamina >= 100.0:
+		return
+	hay -= 1
+	stamina = minf(100.0, stamina + 50.0)
+	changed.emit()
+
+
+func teleport_cost(ri: int) -> int:
+	return 0 if ri == 0 else int(World.REGIONS[ri].lv[0]) * 15
 
 
 # ---------- Görevler ----------
@@ -408,6 +538,7 @@ func save_game() -> void:
 		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
 		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
 		"skill_lv": skill_lv, "skill_points": skill_points, "books": books, "soul_stones": soul_stones,
+		"group": group, "horse_lv": horse_lv, "horse_xp": horse_xp, "stamina": stamina, "hay": hay,
 		"quest_active": quest_active,
 	}
 	var tmp := SAVE_PATH + ".tmp"
@@ -441,11 +572,18 @@ func load_game() -> void:
 	quest_i = int(d.get("quest_i", 0))
 	quest_count = int(d.get("quest_count", 0))
 	quest_active = bool(d.get("quest_active", false))
-	if d.get("skill_lv") is Array and d.skill_lv.size() == 3:
-		skill_lv = [clampi(int(d.skill_lv[0]), 1, GRAND_MAX), clampi(int(d.skill_lv[1]), 1, GRAND_MAX), clampi(int(d.skill_lv[2]), 1, GRAND_MAX)]
+	group = clampi(int(d.get("group", -1)), -1, 1)
+	if d.get("skill_lv") is Array and d.skill_lv.size() == 10:
+		for i in 10:
+			skill_lv[i] = clampi(int(d.skill_lv[i]), 1, PERFECT)
 		skill_points = maxi(0, int(d.get("skill_points", 0)))
 	else:
 		skill_points = level - 1
-	if d.get("books") is Array and d.books.size() == 3:
-		books = [int(d.books[0]), int(d.books[1]), int(d.books[2])]
+	if d.get("books") is Array:
+		for i in mini(10, d.books.size()):
+			books[i] = maxi(0, int(d.books[i]))
+	horse_lv = clampi(int(d.get("horse_lv", 0)), 0, 21)
+	horse_xp = maxi(0, int(d.get("horse_xp", 0)))
+	stamina = clampf(float(d.get("stamina", 100.0)), 0.0, 100.0)
+	hay = maxi(0, int(d.get("hay", 0)))
 	soul_stones = maxi(0, int(d.get("soul_stones", 0)))

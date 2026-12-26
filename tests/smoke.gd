@@ -30,7 +30,7 @@ func run() -> void:
 	await process_frame
 	var g = root.get_node("Game")
 	print("DBG ", g.get_instance_id(), " ", g.level, " ", g.gold)
-	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1]; g.books = [0, 0, 0]; g.skill_points = 0; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
+	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]; g.books = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.skill_points = 0; g.group = -1; g.horse_lv = 0; g.hay = 0; g.stamina = 100.0; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await wait(0.5)
@@ -52,11 +52,32 @@ func run() -> void:
 	m.hud.close_menu()
 	print("DBG2 ", g.gold, " ", g.has_pet, " ", m.pet, " ", m.hud.current_menu)
 	check(g.has_pet and m.pet != null, "tilki alındı")
-	m.player.position = Vector3(0, 0, -15)
+	g.level = 10
+	g.gold = 2000
+	m.player.position = Vector3(-9.0, 0, 5.6)
+	await wait(0.2)
+	check(m.hud.interact_text == "Seyis", "seyis: " + m.hud.interact_text)
+	m._on_action("interact")
+	await wait(0.1)
+	g.buy_horse()
+	m.hud.close_menu()
+	check(g.horse_lv == 1, "at satın alındı")
+	g.level = 5
+	m.player.position = Vector3(10, 0, 9.5)
+	await wait(0.2)
+	m._on_action("interact")
+	await wait(0.1)
+	check(m.hud.current_menu == "fill_quest", "Yaşlı Kam yol seçimi açıldı")
+	await shot("2b_yol")
+	g.choose_group(0)
+	m.hud.close_menu()
+	check(g.group == 0, "Bıçak Dövüşü yolu seçildi")
+	g.level = 1
+	m.player.position = Vector3(4.5, 0, -10.8)
 	await wait(0.2)
 	m._on_action("interact")
 	await wait(0.2)
-	check(m.hud.current_menu == "fill_map", "kapıda harita açıldı")
+	check(m.hud.current_menu == "fill_map", "ışınlayıcı açıldı")
 	await shot("3a_harita")
 	m.hud.travel(0)
 	await wait(1.5)
@@ -73,12 +94,12 @@ func run() -> void:
 	await wait(0.3)
 	check(m.enemies.size() >= before + 3, "metin taşı vurulunca canavar çağırdı (%d -> %d)" % [before, m.enemies.size()])
 	await shot("3b_metin")
-	var books0 = g.books[0] + g.books[1] + g.books[2]
+	var books0 = g.books.reduce(func(a, b): return a + b, 0)
 	m.damage(st, st.max_hp)
 	await wait(0.4)
 	m.player.position = st.position
 	await wait(0.6)
-	check(g.books[0] + g.books[1] + g.books[2] > books0, "metin taşı kitap düşürdü: %s" % str(g.books))
+	check(g.books.reduce(func(a, b): return a + b, 0) > books0, "metin taşı kitap düşürdü: %s" % str(g.books))
 	g.skill_points = 20
 	for k in 16: g.add_skill_point(0)
 	check(g.skill_label(0) == "M1", "16 puanla Master: " + g.skill_label(0))
@@ -99,10 +120,19 @@ func run() -> void:
 	await wait(6.0)
 	await shot("4_savas")
 	check(g.xp > xp0 or g.level > 1, "hançerle canavar kesti, xp %d -> %d, sv %d" % [xp0, g.xp, g.level])
-	m.skill_cd = [0.0, 0.0, 0.0]
-	m._on_action("skill0"); m._on_action("skill1"); m._on_action("skill2")
-	await wait(0.5)
-	check(m.skill_cd[1] > 0 and m.skill_cd[2] > 0, "skiller kullanıldı (gölge adımı: %s)" % (m.skill_cd[0] > 0))
+	m.skill_cd = [0.0, 0.0, 0.0, 0.0, 0.0]
+	g.mana = 999
+	for k in 5: m._on_action("skill%d" % k)
+	await wait(0.8)
+	check(m.skill_cd[2] > 0 and m.skill_cd[3] > 0 and m.skill_cd[4] > 0, "bıçak skilleri: %s" % str(m.skill_cd))
+	g.horse_lv = 11
+	var base_speed = m.speed()
+	m._on_action("mount")
+	await wait(0.3)
+	check(m.mounted and m.speed() > base_speed * 1.5, "ata bindi, hız %.1f -> %.1f" % [base_speed, m.speed()])
+	await shot("4c_at")
+	m._on_action("mount")
+	check(not m.mounted, "attan indi")
 	m._on_action("weapon")
 	await wait(0.1)
 	check(g.weapon == 1 and m.prig != null and m.prig.root.find_child("1H_Crossbow", true, false).visible, "yaya geçti (model)")
@@ -161,6 +191,7 @@ func run() -> void:
 	check(not m.dead and m.region == here and g.hp > 1.0, "5 saniyede yerinde dirildi")
 	g.level = 99
 	for i in 10:
+		g.gold = 99999
 		m._on_action("travel:%d" % i)
 		await wait(1.3)
 		check(m.region == "field" and m.ri == i and m.enemies.size() >= 30, "bölge %d: %s, canavar %d" % [i + 1, m.info.title, m.enemies.size()])
