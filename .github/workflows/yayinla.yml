@@ -1,0 +1,56 @@
+name: Oyunu yayınla
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot 4.4.1 kur
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/4.4.1-stable
+          curl -fsSL --retry 3 "$BASE/Godot_v4.4.1-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          curl -fsSL --retry 3 "$BASE/Godot_v4.4.1-stable_export_templates.tpz" -o /tmp/tpl.zip
+          unzip -q /tmp/tpl.zip -d /tmp
+          mkdir -p ~/.local/share/godot/export_templates/4.4.1.stable
+          mv /tmp/templates/* ~/.local/share/godot/export_templates/4.4.1.stable/
+      - name: İçe aktar ve otomatik test
+        run: |
+          G=/tmp/Godot_v4.4.1-stable_linux.x86_64
+          $G --headless --path . --import
+          timeout 180 $G --headless --path . -s tests/smoke.gd | tee test.log
+          grep -q "HEPSİ GEÇTİ" test.log
+      - name: Web için dışa aktar
+        run: |
+          mkdir -p build
+          /tmp/Godot_v4.4.1-stable_linux.x86_64 --headless --path . --export-release "Web" build/index.html
+          test -s build/index.wasm && test -s build/index.pck
+          echo "${GITHUB_SHA::7}" > build/surum.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

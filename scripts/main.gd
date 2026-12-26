@@ -1,0 +1,605 @@
+extends Node3D
+## Oyunun ana döngüsü: bölgeler, hareket, savaş, ganimet, etkileşim.
+
+const SKILL_CD := [6.0, 8.0, 12.0]
+const CAM_OFFSET := Vector3(0, 9.5, 7.5)
+
+var world: Node3D
+var player: Node3D
+var pmodel := {}
+var pet: Node3D
+var pet_model := {}
+var hud: HUD
+var cam: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var region := ""
+var info := {}
+var enemies: Array = []
+var loots: Array = []
+var arrows: Array = []
+var respawns: Array = []
+var target: Enemy = null
+var atk_cd := 0.0
+var potion_cd := 0.0
+var skill_cd := [0.0, 0.0, 0.0]
+var attack_anim := 0.0
+var walk_phase := 0.0
+var save_t := 0.0
+var dead := false
+var busy := false
+var interact: Dictionary = {}
+
+
+func _ready() -> void:
+	randomize()
+	cam = Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, -32, 0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 45.0
+	add_child(sun)
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	world = Node3D.new()
+	add_child(world)
+	player = Node3D.new()
+	add_child(player)
+	pmodel = Models.assassin(player)
+	hud = HUD.new()
+	add_child(hud)
+	hud.camera = cam
+	hud.enemies = enemies
+	hud.action.connect(_on_action)
+	Game.changed.connect(refresh_weapon)
+	if Game.has_pet:
+		make_pet()
+	refresh_weapon()
+	load_region("town", "", true)
+
+
+func refresh_weapon() -> void:
+	for d in pmodel.daggers:
+		d.visible = Game.weapon == 0
+	pmodel.bow.visible = Game.weapon == 1
+
+
+func make_pet() -> void:
+	if pet:
+		return
+	pet = Node3D.new()
+	add_child(pet)
+	pet_model = Models.fox(pet)
+	pet.position = player.position + Vector3(1.2, 0, 1.2)
+
+
+# ---------- Bölgeler ----------
+
+func load_region(to: String, from: String = "", instant: bool = false) -> void:
+	if busy:
+		return
+	busy = true
+	hud.release_touches()
+	if not instant:
+		await hud.fade(1.0)
+	for c in world.get_children():
+		c.queue_free()
+	enemies.clear()
+	for l in loots:
+		l.node.queue_free()
+	loots.clear()
+	for a in arrows:
+		a.node.queue_free()
+	arrows.clear()
+	respawns.clear()
+	target = null
+	region = to
+	match to:
+		"forest":
+			info = World.build_forest(world)
+		"dungeon":
+			info = World.build_dungeon(world)
+		_:
+			info = World.build_town(world)
+	player.position = info.spawns.get(from, info.spawn)
+	player.rotation.y = PI
+	var e: Dictionary = info.env
+	env.background_color = e.bg
+	env.ambient_light_color = e.amb
+	env.ambient_light_energy = e.amb_e
+	sun.light_color = e.sun
+	sun.light_energy = e.sun_e
+	for i in info.camps.size():
+		for k in int(info.camps[i].n):
+			spawn_enemy(i)
+	if pet:
+		pet.position = player.position + Vector3(1.2, 0, 1.2)
+	cam.position = player.position + CAM_OFFSET
+	cam.look_at(player.position + Vector3(0, 0.8, 0))
+	hud.set_region(info.title)
+	Game.save_game()
+	if not instant:
+		await hud.fade(0.0)
+	busy = false
+
+
+func spawn_enemy(ci: int) -> void:
+	var c: Dictionary = info.camps[ci]
+	var e := Enemy.new()
+	var lv := randi_range(int(c.lv[0]), int(c.lv[1]))
+	e.setup(c.kind, lv, c.get("boss", false), float(info.difficulty))
+	var off := Vector3.ZERO if c.get("boss", false) else Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
+	e.home = c.pos + off
+	e.position = e.home
+	e.rotation.y = randf() * TAU
+	e.camp = ci
+	world.add_child(e)
+	enemies.append(e)
+
+
+# ---------- Döngü ----------
+
+func _process(delta: float) -> void:
+	if busy:
+		return
+	var dt := minf(delta, 0.05)
+	atk_cd -= dt
+	potion_cd -= dt
+	attack_anim = maxf(0.0, attack_anim - dt * 3.5)
+	for i in 3:
+		skill_cd[i] = maxf(0.0, skill_cd[i] - dt)
+		hud.cooldowns[i] = skill_cd[i]
+		hud.cooldown_max[i] = SKILL_CD[i]
+	var mv: Vector2 = hud.joy_vector
+	var kb := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if kb.length() > 0.1:
+		mv = kb
+	if mv.length() > 1.0:
+		mv = mv.normalized()
+	var moving := mv.length() > 0.15 and not dead
+	if moving:
+		var dir := Vector3(mv.x, 0, mv.y)
+		move_player(dir * speed() * mv.length() * dt)
+		face(dir)
+	pick_target()
+	var attacking := (hud.attack_held or Input.is_key_pressed(KEY_SPACE)) and not dead
+	var approached := false
+	if attacking:
+		approached = try_attack(dt, moving)
+	walk_phase += dt * 11.0 if (moving or approached) else 0.0
+	Models.animate_humanoid(pmodel, walk_phase, 1.0 if (moving or approached) else 0.0, attack_anim)
+	update_enemies(dt)
+	update_arrows(dt)
+	update_loot(dt)
+	update_respawns(dt)
+	update_pet(dt)
+	update_interact()
+	if info.get("safe", false) and not dead:
+		Game.heal(Game.max_hp() * 0.15 * dt)
+	var want := player.position + CAM_OFFSET
+	cam.position = cam.position.lerp(want, minf(1.0, dt * 6.0))
+	cam.look_at(cam.position - CAM_OFFSET + Vector3(0, 0.8, 0))
+	save_t += dt
+	if save_t > 10.0:
+		save_t = 0.0
+		Game.save_game()
+
+
+func speed() -> float:
+	return 6.2 * (1.0 + Game.bonus(5) / 100.0)
+
+
+func face(dir: Vector3) -> void:
+	dir.y = 0
+	if dir.length() > 0.01:
+		player.rotation.y = lerp_angle(player.rotation.y, atan2(dir.x, dir.z), 0.3)
+
+
+func blocked(p: Vector3) -> bool:
+	var b: Rect2 = info.bounds
+	if not b.has_point(Vector2(p.x, p.z)):
+		return true
+	for r in info.rects:
+		if r.has_point(Vector2(p.x, p.z)):
+			return true
+	return false
+
+
+func push_out(p: Vector3) -> Vector3:
+	for c in info.circles:
+		var v := Vector2(p.x - c.x, p.z - c.y)
+		var r: float = c.z + 0.35
+		if v.length() < r and v.length() > 0.001:
+			v = v.normalized() * r
+			p.x = c.x + v.x
+			p.z = c.y + v.y
+	return p
+
+
+func move_player(step: Vector3) -> void:
+	var np := push_out(player.position + step)
+	if not blocked(np):
+		player.position = np
+		return
+	var nx := push_out(player.position + Vector3(step.x, 0, 0))
+	if not blocked(nx):
+		player.position = nx
+		return
+	var nz := push_out(player.position + Vector3(0, 0, step.z))
+	if not blocked(nz):
+		player.position = nz
+
+
+func flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func pick_target() -> void:
+	if target and is_instance_valid(target) and not target.dead and flat(target.position, player.position) < 13.0:
+		hud.target = target
+		return
+	target = null
+	var best := 12.0
+	for e in enemies:
+		var d := flat(e.position, player.position)
+		if d < best:
+			best = d
+			target = e
+	hud.target = target
+
+
+func try_attack(dt: float, moving: bool) -> bool:
+	if target == null:
+		return false
+	var d := flat(target.position, player.position)
+	var reach := 2.3 if Game.weapon == 0 else 11.0
+	if d > reach:
+		if Game.weapon == 0 and not moving and d < 9.0:
+			var dir := target.position - player.position
+			move_player(dir.normalized() * speed() * dt)
+			face(dir)
+			return true
+		return false
+	if atk_cd > 0.0:
+		return false
+	face(target.position - player.position)
+	attack_anim = 1.0
+	if Game.weapon == 0:
+		atk_cd = 0.42
+		damage(target, Game.attack_power() * randf_range(0.9, 1.1))
+	else:
+		atk_cd = 0.75
+		shoot(target, Game.attack_power() * 0.85)
+	return false
+
+
+func damage(e: Enemy, amount: float, col: Color = Color.WHITE) -> void:
+	if not is_instance_valid(e) or e.dead:
+		return
+	var crit := randf() * 100.0 < Game.crit_chance()
+	if crit:
+		amount *= 1.8
+	amount = roundf(amount)
+	e.take_hit(amount)
+	hud.floater(e.global_position + Vector3(0, e.height, 0), str(int(amount)) + ("!" if crit else ""), Color("#ffd25a") if crit else col)
+	var steal := Game.bonus(4)
+	if steal > 0.0:
+		Game.heal(steal)
+	if e.hp <= 0.0:
+		kill(e)
+
+
+func kill(e: Enemy) -> void:
+	if e.dead:
+		return
+	enemies.erase(e)
+	if target == e:
+		target = null
+	Game.gold += e.gold_reward()
+	Game.quest_kill(e.kind)
+	Game.add_xp(e.xp_reward())
+	drop_rewards(e)
+	respawns.append([e.respawn_time, e.camp])
+	e.die()
+	Game.changed.emit()
+
+
+func drop_rewards(e: Enemy) -> void:
+	var dungeon: bool = info.get("dungeon", false)
+	var item_chance := 0.6 if e.boss else (0.024 if dungeon else 0.012)
+	if randf() < item_chance:
+		drop(e.position, "item", Game.make_item(e.level))
+	if dungeon:
+		if e.boss:
+			for i in 3 + randi() % 3:
+				drop(e.position, "part")
+			for i in 2:
+				drop(e.position, "scroll")
+		else:
+			if randf() < 0.3:
+				drop(e.position, "part")
+			if randf() < 0.07:
+				drop(e.position, "scroll")
+	if randf() < 0.05:
+		drop(e.position, "potion")
+
+
+func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
+	var n := Node3D.new()
+	world.add_child(n)
+	n.position = pos + Vector3(randf_range(-1, 1), 0.4, randf_range(-1, 1))
+	match kind:
+		"item":
+			Art.box(n, Vector3(0.35, 0.35, 0.35), Vector3.ZERO, Color("#ffcf4a"), 0.3, 0.6, 1.6)
+		"part":
+			Art.cyl(n, 0.0, 0.18, 0.45, Vector3.ZERO, Color("#5ac8ff"), 0.2, 2.0)
+		"scroll":
+			Art.cyl(n, 0.08, 0.08, 0.42, Vector3.ZERO, Color("#f4ecd0"), 0.6, 0.8).rotation.z = PI / 2
+		_:
+			Art.ball(n, 0.16, Vector3.ZERO, Color("#e0455a"), -1.0, 1.2)
+	loots.append({"node": n, "kind": kind, "item": item})
+
+
+func update_loot(dt: float) -> void:
+	var reach := 5.5 if Game.has_pet else 1.8
+	for l in loots.duplicate():
+		var n: Node3D = l.node
+		n.rotation.y += dt * 2.0
+		if flat(n.position, player.position) > reach:
+			continue
+		match l.kind:
+			"item":
+				if Game.inventory.size() >= 40:
+					continue
+				Game.inventory.append(l.item)
+				Game.message.emit("Eşya: " + Game.item_name(l.item))
+			"part":
+				Game.parts += 1
+				hud.floater(n.position + Vector3.UP, "+1 parça", Color("#5ac8ff"))
+			"scroll":
+				Game.scrolls += 1
+				Game.message.emit("Efsun kağıdı!")
+			_:
+				Game.potions += 1
+				hud.floater(n.position + Vector3.UP, "+1 iksir", Color("#ff7a8a"))
+		n.queue_free()
+		loots.erase(l)
+		Game.changed.emit()
+
+
+func shoot(e: Enemy, amount: float) -> void:
+	var n := Node3D.new()
+	world.add_child(n)
+	n.position = player.position + Vector3(0, 1.3, 0)
+	Art.box(n, Vector3(0.04, 0.04, 0.7), Vector3.ZERO, Color("#c9975a"))
+	Art.box(n, Vector3(0.1, 0.02, 0.12), Vector3(0, 0, -0.32), Color("#d9404f"))
+	arrows.append({"node": n, "target": e, "dmg": amount})
+
+
+func update_arrows(dt: float) -> void:
+	for a in arrows.duplicate():
+		var n: Node3D = a.node
+		var e = a.target
+		if not is_instance_valid(e) or e.dead:
+			n.queue_free()
+			arrows.erase(a)
+			continue
+		var aim: Vector3 = e.global_position + Vector3(0, e.height * 0.5, 0)
+		var v := aim - n.position
+		if v.length() < 0.6:
+			damage(e, a.dmg)
+			n.queue_free()
+			arrows.erase(a)
+			continue
+		n.look_at(aim)
+		n.position += v.normalized() * minf(26.0 * dt, v.length())
+
+
+func update_enemies(dt: float) -> void:
+	for e in enemies.duplicate():
+		var hit: float = e.tick(dt, player.position, dead)
+		if hit > 0.0:
+			hurt(hit)
+		if e.hp <= 0.0 and not e.dead:
+			kill(e)
+
+
+func update_respawns(dt: float) -> void:
+	for r in respawns.duplicate():
+		r[0] -= dt
+		if r[0] <= 0.0:
+			respawns.erase(r)
+			spawn_enemy(r[1])
+
+
+func hurt(amount: float) -> void:
+	if dead:
+		return
+	Game.hp -= amount
+	hud.floater(player.position + Vector3(0, 2.2, 0), "-%d" % int(amount), Color("#ff5a5a"))
+	if Game.hp <= 0.0:
+		die()
+
+
+func die() -> void:
+	dead = true
+	Game.hp = 0.0
+	Game.death_penalty()
+	Game.message.emit("Öldün... Ötüken'de uyanıyorsun.")
+	player.rotation.z = PI / 2
+	await get_tree().create_timer(2.2).timeout
+	player.rotation.z = 0.0
+	dead = false
+	Game.hp = Game.max_hp()
+	load_region("town")
+
+
+func update_pet(dt: float) -> void:
+	if not pet:
+		return
+	var v := player.position + player.basis.x * 1.2 - player.basis.z * 0.8 - pet.position
+	v.y = 0
+	var moving := v.length() > 1.0
+	if moving:
+		pet.position += v.normalized() * minf(v.length(), speed() * 1.1 * dt)
+		pet.rotation.y = lerp_angle(pet.rotation.y, atan2(v.x, v.z), 0.2)
+	if v.length() > 15.0:
+		pet.position = player.position + Vector3(1, 0, 1)
+	Models.animate_quad(pet_model, walk_phase * 1.3, 1.0 if moving else 0.0)
+
+
+func update_interact() -> void:
+	interact = {}
+	var best := 3.0
+	for n in info.npcs:
+		var d := flat(n.pos, player.position)
+		if d < best:
+			best = d
+			interact = n
+	hud.interact_text = "" if interact.is_empty() else String(interact.name)
+
+
+# ---------- Tuşlar ----------
+
+func _on_action(id: String) -> void:
+	if busy or dead:
+		return
+	match id:
+		"weapon":
+			Game.weapon = 1 - Game.weapon
+			Game.hp = minf(Game.hp, Game.max_hp())
+			Game.changed.emit()
+		"potion":
+			use_potion()
+		"skill0":
+			skill_shadow_step()
+		"skill1":
+			skill_storm()
+		"skill2":
+			skill_poison()
+		"interact":
+			do_interact()
+		"pet_bought":
+			make_pet()
+
+
+func use_potion() -> void:
+	if Game.potions <= 0 or potion_cd > 0.0 or Game.hp >= Game.max_hp():
+		return
+	Game.potions -= 1
+	potion_cd = 1.0
+	Game.heal(Game.max_hp() * 0.45)
+	effect(player.position, Color("#e0455a"), 1.6)
+	Game.changed.emit()
+
+
+func skill_ready(i: int) -> bool:
+	if skill_cd[i] > 0.0:
+		return false
+	if info.get("safe", false):
+		Game.message.emit("Köyde savaşamazsın")
+		return false
+	return true
+
+
+func skill_shadow_step() -> void:
+	if not skill_ready(0):
+		return
+	pick_target()
+	if target == null or flat(target.position, player.position) > 10.0:
+		Game.message.emit("Yakında hedef yok")
+		return
+	skill_cd[0] = SKILL_CD[0]
+	var dir := (target.position - player.position)
+	dir.y = 0
+	var dest := push_out(target.position - dir.normalized() * 1.3)
+	effect(player.position, Color("#9a6cff"), 1.4)
+	if not blocked(dest):
+		player.position = dest
+	face(dir)
+	attack_anim = 1.0
+	effect(player.position, Color("#9a6cff"), 1.6)
+	damage(target, Game.attack_power() * 2.6, Color("#c9a6ff"))
+
+
+func skill_storm() -> void:
+	if not skill_ready(1):
+		return
+	skill_cd[1] = SKILL_CD[1]
+	attack_anim = 1.0
+	if Game.weapon == 0:
+		effect(player.position, Color("#dfe6ee"), 3.6)
+		for e in enemies.duplicate():
+			if flat(e.position, player.position) < 3.8:
+				damage(e, Game.attack_power() * 1.7)
+	else:
+		var center := target.position if target else player.position - player.basis.z * -5.0
+		effect(center, Color("#ffcf6a"), 4.0)
+		for e in enemies.duplicate():
+			if flat(e.position, center) < 4.2:
+				damage(e, Game.attack_power() * 1.5)
+
+
+func skill_poison() -> void:
+	if not skill_ready(2):
+		return
+	skill_cd[2] = SKILL_CD[2]
+	effect(player.position, Color("#7ddc4a"), 5.5)
+	for e in enemies:
+		if flat(e.position, player.position) < 5.8:
+			e.poison_t = 6.0
+			e.poison_dps = Game.attack_power() * 0.45
+			if e.state == 0:
+				e.state = 1
+
+
+func effect(pos: Vector3, col: Color, radius: float) -> void:
+	var t := TorusMesh.new()
+	t.inner_radius = 0.85
+	t.outer_radius = 1.0
+	t.rings = 24
+	t.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = t
+	mi.material_override = Art.mat(col, 0.4, 0.0, 2.5)
+	mi.position = pos + Vector3(0, 0.3, 0)
+	mi.scale = Vector3(0.3, 0.3, 0.3)
+	world.add_child(mi)
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale", Vector3(radius, 0.5, radius), 0.3)
+	tw.tween_callback(mi.queue_free)
+
+
+func do_interact() -> void:
+	if interact.is_empty():
+		return
+	match String(interact.act):
+		"smith":
+			hud.open_smith()
+		"shop":
+			hud.open_shop()
+		"pet":
+			hud.open_pet()
+		"quest":
+			hud.open_quest()
+		"to_forest":
+			load_region("forest", region)
+		"to_town":
+			load_region("town", region)
+		"to_dungeon":
+			if Game.level < 8:
+				Game.message.emit("Kurt İni için seviye 8 gerekir")
+			else:
+				load_region("dungeon", region)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		Game.save_game()

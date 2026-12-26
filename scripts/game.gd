@@ -1,0 +1,314 @@
+extends Node
+## Oyuncu verisi, eşyalar, görevler ve kayıt. "Game" adıyla her yerden erişilir.
+
+signal changed
+signal message(text: String)
+
+const SAVE_PATH := "user://ashkata_save.json"
+const MAX_LEVEL := 99
+const SLOTS := ["Kask", "Zırh", "Hançer", "Yay", "Ayakkabı", "Bilezik", "Küpe"]
+const BONUS_NAMES := ["Saldırı %", "Can %", "Kritik %", "XP %", "Can çalma", "Hız %"]
+const BONUS_RANGE := [[2, 10], [2, 10], [1, 6], [2, 8], [1, 5], [2, 6]]
+const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
+const POTION_PRICE := 15
+const PET_PRICE := 300
+
+const QUESTS := [
+	{"text": "Ormanda 10 Kurt avla", "kind": "Kurt", "need": 10, "lv": 1, "xp": 150, "gold": 60},
+	{"text": "15 Yaban Domuzu avla", "kind": "Yaban Domuzu", "need": 15, "lv": 3, "xp": 1500, "gold": 120},
+	{"text": "20 Eşkıya avla", "kind": "Eşkıya", "need": 20, "lv": 5, "xp": 5000, "gold": 200},
+	{"text": "15 Ayı avla", "kind": "Ayı", "need": 15, "lv": 7, "xp": 12000, "gold": 300},
+	{"text": "Seviye 10 görevi: Kurt İni'nde Ulu Kurt'u yen", "kind": "Ulu Kurt", "need": 1, "lv": 10, "xp": 30000, "gold": 800, "perm": 5},
+]
+
+var level := 1
+var xp := 0
+var gold := 30
+var potions := 3
+var parts := 0
+var scrolls := 0
+var weapon := 0
+var inventory: Array = []
+var equipped := {}
+var has_pet := false
+var perm_atk := 0
+var quest_i := 0
+var quest_count := 0
+var quest_active := false
+var hp := 100.0
+
+
+func _ready() -> void:
+	load_game()
+	if equipped.is_empty() and inventory.is_empty():
+		equipped["2"] = {"slot": 2, "lv": 1, "plus": 0, "bonus": []}
+		equipped["3"] = {"slot": 3, "lv": 1, "plus": 0, "bonus": []}
+	hp = max_hp()
+
+
+# ---------- Seviye ----------
+
+func xp_needed(l: int = -1) -> int:
+	if l < 0:
+		l = level
+	return int(80.0 * pow(float(l), 2.35)) + 40
+
+
+func add_xp(amount: int) -> int:
+	if level >= MAX_LEVEL:
+		return 0
+	var mult := 1.0 + bonus(3) / 100.0 + (0.05 if has_pet else 0.0)
+	xp += int(round(amount * mult))
+	var gained := 0
+	while level < MAX_LEVEL and xp >= xp_needed():
+		xp -= xp_needed()
+		level += 1
+		gained += 1
+	if gained > 0:
+		hp = max_hp()
+		message.emit("Seviye %d!" % level)
+	changed.emit()
+	return gained
+
+
+func death_penalty() -> void:
+	xp = maxi(0, xp - int(xp_needed() * 0.05))
+	changed.emit()
+
+
+# ---------- Güç ----------
+
+func is_active(slot: int) -> bool:
+	if slot == 2:
+		return weapon == 0
+	if slot == 3:
+		return weapon == 1
+	return true
+
+
+func item_stats(it: Dictionary) -> Dictionary:
+	var m := 1.0 + 0.12 * float(it.plus)
+	var lv := float(it.lv)
+	match int(it.slot):
+		0: return {"atk": 0.0, "hp": (lv * 6.0 + 10.0) * m}
+		1: return {"atk": 0.0, "hp": (lv * 10.0 + 20.0) * m}
+		2: return {"atk": (lv * 3.0 + 6.0) * m, "hp": 0.0}
+		3: return {"atk": (lv * 2.6 + 5.0) * m, "hp": 0.0}
+		4: return {"atk": 0.0, "hp": (lv * 4.0 + 8.0) * m}
+		5: return {"atk": (lv * 1.0 + 2.0) * m, "hp": 0.0}
+		_: return {"atk": lv * 0.6 * m, "hp": (lv * 3.0 + 5.0) * m}
+
+
+func gear(stat: String) -> float:
+	var total := 0.0
+	for key in equipped:
+		var it: Dictionary = equipped[key]
+		if is_active(int(it.slot)):
+			total += float(item_stats(it)[stat])
+	return total
+
+
+func bonus(kind: int) -> float:
+	var total := 0.0
+	for key in equipped:
+		var it: Dictionary = equipped[key]
+		if not is_active(int(it.slot)):
+			continue
+		for b in it.bonus:
+			if int(b[0]) == kind:
+				total += float(b[1])
+	return total
+
+
+func attack_power() -> float:
+	return (10.0 + level * 4.0 + gear("atk")) * (1.0 + (bonus(0) + perm_atk) / 100.0)
+
+
+func max_hp() -> float:
+	return (100.0 + (level - 1) * 18.0 + gear("hp")) * (1.0 + bonus(1) / 100.0)
+
+
+func crit_chance() -> float:
+	return 5.0 + bonus(2)
+
+
+func heal(amount: float) -> void:
+	hp = minf(max_hp(), hp + amount)
+
+
+# ---------- Eşyalar ----------
+
+func make_item(lv: int) -> Dictionary:
+	return {"slot": randi() % SLOTS.size(), "lv": clampi(lv, 1, MAX_LEVEL), "plus": 0, "bonus": []}
+
+
+func item_name(it: Dictionary) -> String:
+	return "%s Sv%d +%d" % [SLOTS[int(it.slot)], int(it.lv), int(it.plus)]
+
+
+func item_desc(it: Dictionary) -> String:
+	var s := item_stats(it)
+	var parts_txt: Array = []
+	if s.atk > 0.0:
+		parts_txt.append("Saldırı %d" % int(s.atk))
+	if s.hp > 0.0:
+		parts_txt.append("Can %d" % int(s.hp))
+	for b in it.bonus:
+		parts_txt.append("%s %d" % [BONUS_NAMES[int(b[0])], int(b[1])])
+	return ", ".join(parts_txt)
+
+
+func equip(index: int) -> void:
+	var it: Dictionary = inventory[index]
+	if int(it.lv) > level:
+		message.emit("Bu eşya için seviye %d gerekir" % int(it.lv))
+		return
+	inventory.remove_at(index)
+	var key := str(int(it.slot))
+	if equipped.has(key):
+		inventory.append(equipped[key])
+	equipped[key] = it
+	hp = minf(hp, max_hp())
+	changed.emit()
+
+
+func sell_price(it: Dictionary) -> int:
+	return int(it.lv) * 4 + int(it.plus) * 10 + it.bonus.size() * 15
+
+
+func sell(index: int) -> void:
+	gold += sell_price(inventory[index])
+	inventory.remove_at(index)
+	changed.emit()
+
+
+func upgrade_cost(it: Dictionary) -> Array:
+	var p := int(it.plus)
+	return [p + 1, int(40.0 * (p + 1) * (1.0 + float(it.lv) / 10.0))]
+
+
+func upgrade(key: String) -> void:
+	var it: Dictionary = equipped[key]
+	var p := int(it.plus)
+	if p >= 9:
+		return
+	var cost := upgrade_cost(it)
+	if parts < cost[0] or gold < cost[1]:
+		message.emit("Yetersiz malzeme: %d parça, %d altın gerekir" % [cost[0], cost[1]])
+		return
+	parts -= cost[0]
+	gold -= cost[1]
+	if randi() % 100 < PLUS_CHANCE[p]:
+		it.plus = p + 1
+		message.emit("Başarılı! %s" % item_name(it))
+	else:
+		message.emit("Yükseltme başarısız oldu, malzemeler gitti")
+	changed.emit()
+
+
+func roll_bonus() -> Array:
+	var kind := randi() % BONUS_NAMES.size()
+	var r: Array = BONUS_RANGE[kind]
+	return [kind, randi_range(int(r[0]), int(r[1]))]
+
+
+func enchant(key: String) -> void:
+	if scrolls < 1:
+		message.emit("Efsun kağıdın yok. Zindanlarda düşer.")
+		return
+	var it: Dictionary = equipped[key]
+	scrolls -= 1
+	if it.bonus.size() < 5:
+		it.bonus.append(roll_bonus())
+	else:
+		var fresh: Array = []
+		for i in 5:
+			fresh.append(roll_bonus())
+		it.bonus = fresh
+	hp = minf(hp, max_hp())
+	changed.emit()
+
+
+# ---------- Görevler ----------
+
+func quest() -> Dictionary:
+	return QUESTS[quest_i] if quest_i < QUESTS.size() else {}
+
+
+func quest_kill(kind: String) -> void:
+	var q := quest()
+	if quest_active and not q.is_empty() and q.kind == kind and quest_count < int(q.need):
+		quest_count += 1
+		if quest_count >= int(q.need):
+			message.emit("Görev tamam! Yaşlı Kam'a dön.")
+		changed.emit()
+
+
+func accept_quest() -> void:
+	quest_active = true
+	quest_count = 0
+	changed.emit()
+
+
+func finish_quest() -> void:
+	var q := quest()
+	gold += int(q.gold)
+	perm_atk += int(q.get("perm", 0))
+	quest_active = false
+	quest_count = 0
+	quest_i += 1
+	add_xp(int(q.xp))
+	message.emit("Ödül alındı!")
+	changed.emit()
+
+
+func quest_text() -> String:
+	var q := quest()
+	if q.is_empty():
+		return "Şimdilik görev yok"
+	if not quest_active:
+		return "Yaşlı Kam'la konuş"
+	return "%s (%d/%d)" % [q.text, quest_count, int(q.need)]
+
+
+# ---------- Kayıt ----------
+
+func save_game() -> void:
+	var data := {
+		"v": 1, "level": level, "xp": xp, "gold": gold, "potions": potions,
+		"parts": parts, "scrolls": scrolls, "weapon": weapon,
+		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
+		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
+		"quest_active": quest_active,
+	}
+	var tmp := SAVE_PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(data))
+	f.close()
+	DirAccess.rename_absolute(tmp, SAVE_PATH)
+
+
+func load_game() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if not d is Dictionary:
+		return
+	level = clampi(int(d.get("level", 1)), 1, MAX_LEVEL)
+	xp = maxi(0, int(d.get("xp", 0)))
+	gold = maxi(0, int(d.get("gold", 0)))
+	potions = maxi(0, int(d.get("potions", 0)))
+	parts = maxi(0, int(d.get("parts", 0)))
+	scrolls = maxi(0, int(d.get("scrolls", 0)))
+	weapon = clampi(int(d.get("weapon", 0)), 0, 1)
+	if d.get("inventory") is Array:
+		inventory = d.inventory
+	if d.get("equipped") is Dictionary:
+		equipped = d.equipped
+	has_pet = bool(d.get("has_pet", false))
+	perm_atk = int(d.get("perm_atk", 0))
+	quest_i = int(d.get("quest_i", 0))
+	quest_count = int(d.get("quest_count", 0))
+	quest_active = bool(d.get("quest_active", false))

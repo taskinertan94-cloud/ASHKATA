@@ -1,0 +1,581 @@
+class_name HUD
+extends CanvasLayer
+## Ekran: can/XP, dokunmatik joystick ve tuşlar, menüler (çanta, demirci, tüccar...).
+
+signal action(name: String)
+
+const GOLD := Color("#d9b25f")
+const INK := Color("#f1e6cc")
+
+var joy_index := -1
+var joy_origin := Vector2.ZERO
+var joy_pos := Vector2.ZERO
+var joy_vector := Vector2.ZERO
+var attack_held := false
+var attack_index := -1
+var cooldowns := [0.0, 0.0, 0.0]
+var cooldown_max := [1.0, 1.0, 1.0]
+var interact_text := ""
+var menu_open := false
+var camera: Camera3D
+var enemies: Array = []
+var target = null
+var floaters: Array = []
+var skill_names := ["Gölge\nAdımı", "Bıçak\nFırtınası", "Zehir"]
+
+var root: Control
+var overlay: Control
+var stats: Label
+var res_label: Label
+var hp_bar: ProgressBar
+var xp_bar: ProgressBar
+var region_label: Label
+var msg_label: Label
+var quest_label: Label
+var weapon_btn: Button
+var fade_rect: ColorRect
+var panel: PanelContainer
+var panel_box: VBoxContainer
+var panel_title: Label
+var msg_t := 0.0
+var current_menu := ""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = make_theme()
+	add_child(root)
+	overlay = Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.draw.connect(_draw_overlay)
+	root.add_child(overlay)
+	var top := PanelContainer.new()
+	top.position = Vector2(10, 8)
+	top.custom_minimum_size = Vector2(250, 0)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	top.add_child(col)
+	stats = Label.new()
+	col.add_child(stats)
+	hp_bar = bar(Color("#b8323a"))
+	col.add_child(hp_bar)
+	xp_bar = bar(Color("#c9a043"))
+	xp_bar.custom_minimum_size.y = 7
+	col.add_child(xp_bar)
+	res_label = Label.new()
+	res_label.add_theme_font_size_override("font_size", 13)
+	col.add_child(res_label)
+	quest_label = Label.new()
+	quest_label.position = Vector2(14, 118)
+	quest_label.add_theme_font_size_override("font_size", 13)
+	quest_label.add_theme_color_override("font_color", Color("#ffe08a"))
+	quest_label.add_theme_constant_override("outline_size", 4)
+	root.add_child(quest_label)
+	region_label = Label.new()
+	region_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	region_label.offset_top = 10
+	region_label.offset_bottom = 40
+	region_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	region_label.add_theme_constant_override("outline_size", 5)
+	root.add_child(region_label)
+	msg_label = Label.new()
+	msg_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	msg_label.offset_top = 64
+	msg_label.offset_bottom = 96
+	msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg_label.add_theme_color_override("font_color", Color("#ffe08a"))
+	msg_label.add_theme_constant_override("outline_size", 6)
+	root.add_child(msg_label)
+	var right := HBoxContainer.new()
+	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.offset_left = -270
+	right.offset_right = -10
+	right.offset_top = 8
+	right.offset_bottom = 52
+	right.alignment = BoxContainer.ALIGNMENT_END
+	root.add_child(right)
+	weapon_btn = Button.new()
+	weapon_btn.custom_minimum_size = Vector2(110, 44)
+	weapon_btn.pressed.connect(func(): action.emit("weapon"))
+	right.add_child(weapon_btn)
+	var bag := Button.new()
+	bag.text = "Çanta"
+	bag.custom_minimum_size = Vector2(100, 44)
+	bag.pressed.connect(open_bag)
+	right.add_child(bag)
+	build_panel()
+	fade_rect = ColorRect.new()
+	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade_rect.color = Color(0, 0, 0, 0)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fade_rect)
+	Game.changed.connect(refresh)
+	Game.message.connect(show_message)
+	refresh()
+
+
+func make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 16
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.07, 0.06, 0.08, 0.82)
+	panel_style.border_color = Color(GOLD, 0.7)
+	panel_style.set_border_width_all(2)
+	panel_style.set_corner_radius_all(8)
+	panel_style.set_content_margin_all(10)
+	t.set_stylebox("panel", "PanelContainer", panel_style)
+	var btn := StyleBoxFlat.new()
+	btn.bg_color = Color("#2a2230")
+	btn.border_color = GOLD
+	btn.set_border_width_all(2)
+	btn.set_corner_radius_all(8)
+	btn.set_content_margin_all(8)
+	var btn_p := btn.duplicate()
+	btn_p.bg_color = Color("#4a3a52")
+	t.set_stylebox("normal", "Button", btn)
+	t.set_stylebox("hover", "Button", btn)
+	t.set_stylebox("pressed", "Button", btn_p)
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_color("font_color", "Button", INK)
+	t.set_color("font_color", "Label", INK)
+	t.set_color("font_outline_color", "Label", Color.BLACK)
+	return t
+
+
+func bar(c: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(230, 12)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.6)
+	bg.set_corner_radius_all(4)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = c
+	fg.set_corner_radius_all(4)
+	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("fill", fg)
+	return b
+
+
+func refresh() -> void:
+	stats.text = "SUİKASTÇI  Sv %d" % Game.level
+	xp_bar.max_value = Game.xp_needed()
+	xp_bar.value = Game.xp
+	res_label.text = "Altın %d  •  İksir %d  •  Parça %d  •  Kağıt %d" % [Game.gold, Game.potions, Game.parts, Game.scrolls]
+	weapon_btn.text = "Silah: " + ("Hançer" if Game.weapon == 0 else "Yay")
+	skill_names[1] = "Bıçak\nFırtınası" if Game.weapon == 0 else "Ok\nYağmuru"
+	quest_label.text = "Görev: " + Game.quest_text()
+	if menu_open and current_menu != "":
+		call(current_menu)
+
+
+func _process(delta: float) -> void:
+	hp_bar.max_value = Game.max_hp()
+	hp_bar.value = Game.hp
+	stats.text = "SUİKASTÇI  Sv %d   Can %d/%d" % [Game.level, int(Game.hp), int(Game.max_hp())]
+	if msg_t > 0.0:
+		msg_t -= delta
+		msg_label.modulate.a = clampf(msg_t, 0.0, 1.0)
+	for f in floaters:
+		f.t += delta
+	floaters = floaters.filter(func(f): return f.t < 0.9)
+	overlay.queue_redraw()
+
+
+func show_message(text: String) -> void:
+	msg_label.text = text
+	msg_t = 3.0
+
+
+func set_region(title: String) -> void:
+	region_label.text = title
+
+
+func floater(pos: Vector3, text: String, col: Color) -> void:
+	floaters.append({"p": pos, "text": text, "col": col, "t": 0.0})
+
+
+func fade(to: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(fade_rect, "color:a", to, 0.35)
+	await tw.finished
+
+
+# ---------- Dokunmatik ----------
+
+func layout() -> Dictionary:
+	var s := overlay.size
+	var d := {
+		"attack": [Vector2(s.x - 92, s.y - 92), 62.0],
+		"skill0": [Vector2(s.x - 212, s.y - 62), 38.0],
+		"skill1": [Vector2(s.x - 196, s.y - 166), 38.0],
+		"skill2": [Vector2(s.x - 96, s.y - 216), 38.0],
+		"potion": [Vector2(s.x - 300, s.y - 48), 30.0],
+	}
+	if interact_text != "":
+		d["interact"] = [Vector2(s.x - 330, s.y - 140), 44.0]
+	return d
+
+
+func button_at(p: Vector2) -> String:
+	var d := layout()
+	for id in d:
+		if p.distance_to(d[id][0]) <= float(d[id][1]) + 8.0:
+			return id
+	return ""
+
+
+func _input(event: InputEvent) -> void:
+	if menu_open:
+		return
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		if t.pressed:
+			var b := button_at(t.position)
+			if b == "attack":
+				attack_held = true
+				attack_index = t.index
+			elif b != "":
+				action.emit(b)
+			elif t.position.x < overlay.size.x * 0.5 and t.position.y > 120 and joy_index == -1:
+				joy_index = t.index
+				joy_origin = t.position
+				joy_pos = t.position
+				joy_vector = Vector2.ZERO
+		else:
+			if t.index == joy_index:
+				joy_index = -1
+				joy_vector = Vector2.ZERO
+			if t.index == attack_index:
+				attack_index = -1
+				attack_held = false
+	elif event is InputEventScreenDrag:
+		var dr := event as InputEventScreenDrag
+		if dr.index == joy_index:
+			joy_pos = dr.position
+			var v := joy_pos - joy_origin
+			if v.length() > 64.0:
+				joy_origin = joy_pos - v.normalized() * 64.0
+				v = joy_pos - joy_origin
+			joy_vector = v / 64.0
+
+
+func release_touches() -> void:
+	joy_index = -1
+	joy_vector = Vector2.ZERO
+	attack_index = -1
+	attack_held = false
+
+
+func _draw_overlay() -> void:
+	var font := ThemeDB.fallback_font
+	if camera:
+		for e in enemies:
+			if not is_instance_valid(e) or e.dead:
+				continue
+			var top: Vector3 = e.global_position + Vector3(0, e.height, 0)
+			if camera.is_position_behind(top) or camera.global_position.distance_to(top) > 34.0:
+				continue
+			var p := camera.unproject_position(top)
+			var w := 90.0 if e.boss else 54.0
+			var ratio := clampf(e.hp / e.max_hp, 0.0, 1.0)
+			overlay.draw_rect(Rect2(p - Vector2(w / 2, 0), Vector2(w, 6)), Color(0, 0, 0, 0.7))
+			overlay.draw_rect(Rect2(p - Vector2(w / 2, 0), Vector2(w * ratio, 6)), Color("#d8404a") if e != target else Color("#ff6a4a"))
+			var name_txt := "%s Sv%d" % [e.kind, e.level]
+			overlay.draw_string_outline(font, p + Vector2(-60, -4), name_txt, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, 4, Color.BLACK)
+			overlay.draw_string(font, p + Vector2(-60, -4), name_txt, HORIZONTAL_ALIGNMENT_CENTER, 120, 12, Color("#ffcf9a") if e.boss else INK)
+		for f in floaters:
+			if camera.is_position_behind(f.p):
+				continue
+			var fp := camera.unproject_position(f.p) + Vector2(0, -40.0 * f.t)
+			var c: Color = f.col
+			c.a = 1.0 - f.t / 0.9
+			overlay.draw_string_outline(font, fp + Vector2(-50, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 100, 20, 5, Color(0, 0, 0, c.a))
+			overlay.draw_string(font, fp + Vector2(-50, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 100, 20, c)
+	if menu_open:
+		return
+	var s := overlay.size
+	var base := joy_origin if joy_index >= 0 else Vector2(130, s.y - 120)
+	overlay.draw_circle(base, 64, Color(0, 0, 0, 0.28))
+	overlay.draw_arc(base, 64, 0, TAU, 40, Color(GOLD, 0.6), 2.0)
+	var knob := base + joy_vector * 64.0
+	overlay.draw_circle(knob, 26, Color(GOLD, 0.55))
+	var d := layout()
+	for id in d:
+		var c: Vector2 = d[id][0]
+		var r: float = d[id][1]
+		var fill := Color(0.08, 0.06, 0.1, 0.62)
+		if id == "attack" and attack_held:
+			fill = Color(0.35, 0.12, 0.14, 0.8)
+		overlay.draw_circle(c, r, fill)
+		overlay.draw_arc(c, r, 0, TAU, 40, GOLD, 2.5)
+		var txt := ""
+		var size := 14
+		match id:
+			"attack":
+				txt = "VUR"
+				size = 22
+			"potion":
+				txt = "İksir\n%d" % Game.potions
+				size = 12
+			"interact":
+				txt = interact_text
+				size = 13
+			_:
+				var i := int(id.substr(5))
+				txt = skill_names[i]
+				size = 12
+				if cooldowns[i] > 0.0:
+					overlay.draw_circle(c, r - 2, Color(0, 0, 0, 0.55))
+					overlay.draw_arc(c, r - 3, -PI / 2, -PI / 2 + TAU * (cooldowns[i] / cooldown_max[i]), 32, Color("#7fe8ff"), 4.0)
+					txt = str(ceili(cooldowns[i]))
+					size = 20
+		var lines := txt.split("\n")
+		var y := c.y - (lines.size() - 1) * size * 0.55 + size * 0.35
+		for line in lines:
+			overlay.draw_string(font, Vector2(c.x - r, y), line, HORIZONTAL_ALIGNMENT_CENTER, r * 2, size, INK)
+			y += size * 1.1
+
+
+# ---------- Menüler ----------
+
+func build_panel() -> void:
+	panel = PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 70
+	panel.offset_right = -70
+	panel.offset_top = 24
+	panel.offset_bottom = -24
+	panel.hide()
+	root.add_child(panel)
+	var outer := VBoxContainer.new()
+	panel.add_child(outer)
+	var head := HBoxContainer.new()
+	outer.add_child(head)
+	panel_title = Label.new()
+	panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel_title.add_theme_font_size_override("font_size", 22)
+	panel_title.add_theme_color_override("font_color", GOLD)
+	head.add_child(panel_title)
+	var close := Button.new()
+	close.text = "Kapat"
+	close.custom_minimum_size = Vector2(110, 44)
+	close.pressed.connect(close_menu)
+	head.add_child(close)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	panel_box = VBoxContainer.new()
+	panel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(panel_box)
+
+
+func open_menu(title: String, fn: String) -> void:
+	current_menu = fn
+	menu_open = true
+	release_touches()
+	get_tree().paused = true
+	panel_title.text = title
+	panel.show()
+	for c in panel_box.get_children():
+		c.queue_free()
+
+
+func close_menu() -> void:
+	panel.hide()
+	menu_open = false
+	current_menu = ""
+	get_tree().paused = false
+	Game.save_game()
+
+
+func text(t: String, c: Color = INK, size: int = 16) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_color_override("font_color", c)
+	l.add_theme_font_size_override("font_size", size)
+	panel_box.add_child(l)
+	return l
+
+
+func row() -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 8)
+	panel_box.add_child(r)
+	return r
+
+
+func row_text(r: HBoxContainer, t: String, c: Color = INK) -> void:
+	var l := Label.new()
+	l.text = t
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_color_override("font_color", c)
+	r.add_child(l)
+
+
+func row_btn(r: Control, t: String, fn: Callable, enabled: bool = true) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.custom_minimum_size = Vector2(0, 44)
+	b.disabled = not enabled
+	b.pressed.connect(fn)
+	r.add_child(b)
+	return b
+
+
+func open_bag() -> void:
+	open_menu("Çanta", "fill_bag")
+	fill_bag()
+
+
+func fill_bag() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	text("Saldırı %d   •   Can %d   •   Kritik %%%d   •   Kalıcı saldırı +%%%d" % [int(Game.attack_power()), int(Game.max_hp()), int(Game.crit_chance()), Game.perm_atk], GOLD)
+	text("Kuşanılanlar", GOLD, 18)
+	for slot in Game.SLOTS.size():
+		var key := str(slot)
+		var r := row()
+		if Game.equipped.has(key):
+			var it: Dictionary = Game.equipped[key]
+			var note := "" if Game.is_active(slot) else "  (kullanılmıyor)"
+			row_text(r, "%s%s\n%s" % [Game.item_name(it), note, Game.item_desc(it)])
+			if slot == 2 or slot == 3:
+				var label := "Efsun ekle" if it.bonus.size() < 5 else "Efsunları değiştir"
+				row_btn(r, "%s (1 kağıt)" % label, func(): Game.enchant(key), Game.scrolls > 0)
+		else:
+			row_text(r, "%s: boş" % Game.SLOTS[slot], Color("#9a9080"))
+	text("Envanter %d/40" % Game.inventory.size(), GOLD, 18)
+	if Game.inventory.is_empty():
+		text("Boş. Canavarlardan nadiren eşya düşer.", Color("#9a9080"))
+	for i in Game.inventory.size():
+		var it: Dictionary = Game.inventory[i]
+		var r := row()
+		var ok := int(it.lv) <= Game.level
+		row_text(r, "%s\n%s" % [Game.item_name(it), Game.item_desc(it)], INK if ok else Color("#c07a6a"))
+		row_btn(r, "Kuşan", func(): Game.equip(i), ok)
+		row_btn(r, "Sat %d" % Game.sell_price(it), func(): Game.sell(i))
+
+
+func open_smith() -> void:
+	open_menu("Demirci", "fill_smith")
+	fill_smith()
+
+
+func fill_smith() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	text("Kuşandığın eşyaları +9'a kadar basabilirim. Yükseltme parçaları zindanlarda düşer.\nParça %d  •  Altın %d" % [Game.parts, Game.gold])
+	for slot in Game.SLOTS.size():
+		var key := str(slot)
+		if not Game.equipped.has(key):
+			continue
+		var it: Dictionary = Game.equipped[key]
+		var r := row()
+		row_text(r, "%s\n%s" % [Game.item_name(it), Game.item_desc(it)])
+		if int(it.plus) >= 9:
+			row_btn(r, "En üst seviye", func(): pass, false)
+		else:
+			var cost := Game.upgrade_cost(it)
+			row_btn(r, "+%d bas: %d parça, %d altın, %%%d" % [int(it.plus) + 1, cost[0], cost[1], Game.PLUS_CHANCE[int(it.plus)]], func(): Game.upgrade(key), Game.parts >= cost[0] and Game.gold >= cost[1])
+
+
+func open_shop() -> void:
+	open_menu("Tüccar", "fill_shop")
+	fill_shop()
+
+
+func fill_shop() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	text("Altın %d  •  İksir %d" % [Game.gold, Game.potions])
+	var r := row()
+	row_text(r, "Kırmızı iksir: canının %%45'ini doldurur")
+	row_btn(r, "1 al (%d)" % Game.POTION_PRICE, func(): buy_potion(1), Game.gold >= Game.POTION_PRICE)
+	row_btn(r, "10 al (%d)" % (Game.POTION_PRICE * 10), func(): buy_potion(10), Game.gold >= Game.POTION_PRICE * 10)
+	if not Game.inventory.is_empty():
+		var total := 0
+		for it in Game.inventory:
+			total += Game.sell_price(it)
+		var r2 := row()
+		row_text(r2, "Envanterdeki %d eşyayı sat" % Game.inventory.size())
+		row_btn(r2, "Hepsini sat (%d)" % total, sell_all)
+
+
+func buy_potion(n: int) -> void:
+	var cost := Game.POTION_PRICE * n
+	if Game.gold >= cost:
+		Game.gold -= cost
+		Game.potions += n
+		Game.changed.emit()
+
+
+func sell_all() -> void:
+	while not Game.inventory.is_empty():
+		Game.sell(0)
+
+
+func open_pet() -> void:
+	open_menu("Terbiyeci", "fill_pet")
+	fill_pet()
+
+
+func fill_pet() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	if Game.has_pet:
+		text("Tilkin seninle. Yerdeki ganimeti uzaktan toplar ve %5 fazla XP kazandırır.")
+		return
+	text("Bu tilki yavrusu yanında gezer, yerdeki ganimeti uzaktan toplar ve %%5 fazla XP kazandırır.\nFiyat: %d altın (sende %d)" % [Game.PET_PRICE, Game.gold])
+	var r := row()
+	row_btn(r, "Satın al", buy_pet, Game.gold >= Game.PET_PRICE)
+
+
+func buy_pet() -> void:
+	if Game.gold >= Game.PET_PRICE and not Game.has_pet:
+		Game.gold -= Game.PET_PRICE
+		Game.has_pet = true
+		Game.changed.emit()
+		action.emit("pet_bought")
+
+
+func open_quest() -> void:
+	open_menu("Yaşlı Kam", "fill_quest")
+	fill_quest()
+
+
+func fill_quest() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	var q := Game.quest()
+	if q.is_empty():
+		text("Şimdilik sana verecek görevim yok. Kuzey bozkırları yakında açılacak.")
+		return
+	var reward := "Ödül: %d XP, %d altın" % [int(q.xp), int(q.gold)]
+	if q.has("perm"):
+		reward += ", kalıcı +%%%d saldırı" % int(q.perm)
+	if not Game.quest_active:
+		if Game.level < int(q.lv):
+			text("Sıradaki görev için seviye %d olmalısın." % int(q.lv))
+			return
+		text(q.text, GOLD, 18)
+		text(reward)
+		row_btn(row(), "Görevi kabul et", Game.accept_quest)
+	elif Game.quest_count >= int(q.need):
+		text("Aferin, görevi tamamladın.", GOLD, 18)
+		text(reward)
+		row_btn(row(), "Ödülü al", Game.finish_quest)
+	else:
+		text(q.text, GOLD, 18)
+		text("İlerleme: %d/%d" % [Game.quest_count, int(q.need)])
+		text(reward)

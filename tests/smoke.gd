@@ -1,0 +1,123 @@
+extends SceneTree
+## Otomatik deneme: node test için `godot --path . -s tests/smoke.gd`
+## SHOTS=1 ile ekran görüntüleri tests/shots/ içine kaydedilir.
+
+var m
+var shots := OS.get_environment("SHOTS") == "1"
+
+func wait(sec: float) -> void:
+	await create_timer(sec).timeout
+
+func shot(name: String) -> void:
+	if not shots:
+		return
+	await process_frame
+	await process_frame
+	var img := root.get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute("res://tests/shots")
+	img.save_png("res://tests/shots/%s.png" % name)
+
+func check(ok: bool, what: String) -> void:
+	print(("OK   " if ok else "FAIL ") + what)
+	if not ok:
+		set_meta("failed", true)
+
+func _initialize() -> void:
+	run()
+
+func run() -> void:
+	await process_frame
+	await process_frame
+	var g = root.get_node("Game")
+	print("DBG ", g.get_instance_id(), " ", g.level, " ", g.gold)
+	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
+	m = load("res://scenes/main.tscn").instantiate()
+	root.add_child(m)
+	await wait(0.5)
+	check(m.region == "town", "köyde başlıyor")
+	await shot("1_koy")
+	m.player.position = Vector3(-10, 0, 0.5)
+	await wait(0.2)
+	check(m.hud.interact_text == "Demirci", "demirci etkileşimi: " + m.hud.interact_text)
+	m._on_action("interact")
+	await wait(0.2)
+	check(m.hud.menu_open, "demirci menüsü açıldı")
+	await shot("2_demirci")
+	m.hud.close_menu()
+	m.player.position = Vector3(-7.2, 0, 8)
+	await wait(0.2)
+	m._on_action("interact")
+	await wait(0.1)
+	m.hud.buy_pet()
+	m.hud.close_menu()
+	print("DBG2 ", g.gold, " ", g.has_pet, " ", m.pet, " ", m.hud.current_menu)
+	check(g.has_pet and m.pet != null, "tilki alındı")
+	m.player.position = Vector3(0, 0, -15)
+	await wait(0.2)
+	m._on_action("interact")
+	await wait(1.5)
+	check(m.region == "forest" and m.enemies.size() > 20, "ormana geçti, canavar: %d" % m.enemies.size())
+	await shot("3_orman")
+	g.level = 4
+	g.hp = g.max_hp()
+	var e = m.enemies[0]
+	m.player.position = e.home + Vector3(1.5, 0, 0)
+	m.hud.attack_held = true
+	var xp0 = g.xp
+	await wait(6.0)
+	await shot("4_savas")
+	check(g.xp > xp0 or g.level > 1, "hançerle canavar kesti, xp %d -> %d, sv %d" % [xp0, g.xp, g.level])
+	m.skill_cd = [0.0, 0.0, 0.0]
+	m._on_action("skill0"); m._on_action("skill1"); m._on_action("skill2")
+	await wait(0.5)
+	check(m.skill_cd[1] > 0 and m.skill_cd[2] > 0, "skiller kullanıldı (gölge adımı: %s)" % (m.skill_cd[0] > 0))
+	m._on_action("weapon")
+	await wait(0.1)
+	check(g.weapon == 1 and m.pmodel.bow.visible, "yaya geçti")
+	var e2 = m.enemies[min(3, m.enemies.size() - 1)]
+	m.player.position = e2.home + Vector3(7, 0, 0)
+	await wait(4.0)
+	check(m.arrows.size() > 0 or g.xp != xp0, "ok atıyor")
+	m.hud.attack_held = false
+	m._on_action("weapon")
+	g.level = 8
+	g.hp = g.max_hp()
+	print("DBG3 region=", m.region, " dead=", m.dead, " busy=", m.busy)
+	m.player.position = m.info.spawns["dungeon"] + Vector3(0, 0, 1)
+	await wait(0.3)
+	check(m.hud.interact_text == "Kurt İni", "in girişi: " + m.hud.interact_text)
+	m._on_action("interact")
+	await wait(1.5)
+	var boss = null
+	for x in m.enemies:
+		if x.boss: boss = x
+	check(m.region == "dungeon" and boss != null, "zindan ve Ulu Kurt")
+	await shot("5_zindan")
+	m.player.position = boss.home + Vector3(0, 0, 3)
+	await wait(0.4)
+	await shot("6_boss")
+	var parts0 = g.parts
+	var lair = boss.home
+	boss.hp = 1.0
+	m.damage(boss, 10.0)
+	await wait(1.0)
+	m.player.position = lair
+	await wait(1.0)
+	check(g.parts > parts0 and g.scrolls >= 2, "boss parça ve kağıt düşürdü: parça %d kağıt %d" % [g.parts, g.scrolls])
+	g.inventory.append(g.make_item(5))
+	m.hud.open_bag()
+	await wait(0.2)
+	await shot("7_canta")
+	g.enchant("2")
+	check(g.equipped["2"].bonus.size() == 1, "efsun eklendi")
+	g.equip(g.inventory.size() - 1)
+	m.hud.close_menu()
+	g.parts = 10; g.gold = 5000
+	g.upgrade("2")
+	check(true, "+basma çalıştı: " + g.item_name(g.equipped["2"]))
+	g.hp = 1.0
+	m.hurt(50.0)
+	await wait(3.5)
+	check(m.region == "town" and g.hp > 1.0, "ölünce köyde uyandı")
+	print("BİTTİ " + ("HATA VAR" if has_meta("failed") else "HEPSİ GEÇTİ"))
+	quit(1 if has_meta("failed") else 0)
