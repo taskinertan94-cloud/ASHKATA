@@ -121,8 +121,10 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 	for key in by_path:
 		instances(root, key.get_slice("|", 0), by_path[key])
 	var rocks := ["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1", "Rock_Moss_2"]
-	var bushes := ["Bush_1", "Bush_2", "BushBerries_1", "Plant_1", "TreeStump_Moss"]
-	var grass := ["Grass", "Grass_2", "Grass_Short", "Flowers", "Grass_Short", "Flowers", "Plant_1"]
+	# Sık, koyu orman altı: eğrelti benzeri bitkiler, az çiçek
+	var bushes := ["Bush_1", "Bush_2", "Plant_1", "Plant_2", "Plant_1", "TreeStump_Moss"]
+	var grass := ["Grass", "Grass_2", "Grass_Short", "Grass", "Plant_1", "Grass_2", "Flowers"]
+	var under := 1.3
 	match style:
 		"snow":
 			rocks = ["Rock_Snow_1", "Rock_Snow_2"]
@@ -135,8 +137,11 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		"dead":
 			bushes = ["TreeStump", "TreeStump_Moss", "Plant_1"]
 			grass = ["Grass_Short", "Grass_2"]
+			under = 0.6
+	if style == "snow" or style == "cactus":
+		under = 0.6
 	scatter_set(root, rng, area, avoid, rocks, int(base_count * 0.5), 1.4, 3.2, circles, 0.3)
-	scatter_set(root, rng, area, avoid, bushes, int(count * 0.6), 1.0, 1.8, [], 0.0)
+	scatter_set(root, rng, area, avoid, bushes, int(count * under), 1.0, 2.2, [], 0.0)
 	if not grass.is_empty():
 		scatter_set(root, rng, area, avoid, grass, int(base_count * 5 * float(Game.GRASS_F[Game.gfx])), 0.7, 1.3, [], 0.0, false)
 

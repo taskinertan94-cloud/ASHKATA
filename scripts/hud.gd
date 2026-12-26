@@ -69,7 +69,7 @@ func _ready() -> void:
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vs := Shader.new()
-	vs.code = "shader_type canvas_item; void fragment(){ vec2 d = UV - 0.5; float v = smoothstep(0.35, 0.85, length(d * vec2(1.2, 1.0))); COLOR = vec4(0.0, 0.0, 0.0, v * 0.55); }"
+	vs.code = "shader_type canvas_item; void fragment(){ vec2 d = UV - 0.5; float v = smoothstep(0.3, 0.85, length(d * vec2(1.15, 1.0))); COLOR = vec4(0.02, 0.0, 0.01, v * 0.72); }"
 	var vm := ShaderMaterial.new()
 	vm.shader = vs
 	vignette.material = vm

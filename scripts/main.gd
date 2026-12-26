@@ -53,25 +53,27 @@ func _ready() -> void:
 	add_child(cam)
 	cam.current = true
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -32, 0)
+	sun.rotation_degrees = Vector3(-40, -32, 0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.1
+	# Dark fantasy renk ayarı: ACES, güçlü kontrast, hafif soluk renkler, parlayan büyüler
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
 	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 0.9
+	env.glow_intensity = 0.75
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 0.75
 	env.fog_enabled = true
 	env.fog_density = 0.012
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.1
-	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.2
+	env.adjustment_saturation = 0.9
+	env.adjustment_brightness = 0.97
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -80,6 +82,13 @@ func _ready() -> void:
 	player = Node3D.new()
 	add_child(player)
 	build_player()
+	plight = OmniLight3D.new()
+	plight.light_color = Color("#ffc890")
+	plight.light_energy = 1.3
+	plight.omni_range = 9.0
+	plight.omni_attenuation = 1.4
+	plight.position = Vector3(0, 3.2, 0.5)
+	player.add_child(plight)
 	hud = HUD.new()
 	add_child(hud)
 	hud.camera = cam
@@ -106,9 +115,12 @@ func apply_gfx() -> void:
 	env.glow_enabled = g >= 1
 	env.fog_enabled = g >= 1
 	cam.far = [70.0, 110.0, 150.0, 220.0][g]
+	if plight:
+		plight.visible = g >= 1
 
 
 var sword: Node3D
+var plight: OmniLight3D
 var ambient: CPUParticles3D
 var detector_t := 0.0
 var detector_arrow: Node3D
@@ -122,7 +134,7 @@ func build_player() -> void:
 	prig = null
 	sword = null
 	for c in player.get_children():
-		if not (c == horse):
+		if not (c == horse or c == plight):
 			c.queue_free()
 	prig = Assets.rig(["savasci", "human", "rogue_hooded"][Game.char_style], player)
 	if prig == null:
@@ -295,6 +307,7 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	env.fog_light_color = e.get("fog", e.bg)
 	make_ambient(info.get("ambient", "pollen"))
 	env.fog_density = 0.014 if info.get("dungeon", false) else 0.011
+	dark_grade(to)
 	for i in info.camps.size():
 		for k in int(info.camps[i].n):
 			spawn_enemy(i)
@@ -311,6 +324,20 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	if not instant:
 		await hud.fade(0.0)
 	busy = false
+
+
+## Karanlık, sinematik hava: soğuk gölgeler, sıcak güneş, koyu sisli uzaklık.
+func dark_grade(to: String) -> void:
+	var k := 0.6 if to == "field" else (0.25 if to == "dungeon" else 0.35)
+	env.ambient_light_color = env.ambient_light_color.lerp(Color("#56658a"), 0.35 * k)
+	env.ambient_light_energy *= 1.0 - 0.4 * k
+	sun.light_color = sun.light_color.lerp(Color("#ffb878"), 0.3 * k)
+	sun.light_energy *= 1.0 + 0.1 * k
+	env.background_color = env.background_color.darkened(0.55 * k)
+	env.fog_light_color = env.fog_light_color.darkened(0.5 * k).lerp(Color("#3a4250"), 0.3 * k)
+	env.fog_density *= 1.0 + 0.9 * k
+	plight.light_energy = 2.2 if to == "dungeon" else (1.4 if to == "field" else 0.6)
+	plight.omni_range = 13.0 if to == "dungeon" else 9.0
 
 
 func spawn_enemy(ci: int) -> void:
@@ -550,6 +577,11 @@ func kill(e: Enemy) -> void:
 	drop_rewards(e)
 	if e.camp >= 0:
 		respawns.append([e.respawn_time, e.camp])
+	# ölüm efekti: koyu kan ve toz
+	sparks(e.position + Vector3(0, e.height * 0.5, 0), Color("#7a0a0a"), 14, 3.5, 0.0)
+	sparks(e.position + Vector3(0, 0.3, 0), Color("#5a4a3a"), 10, 2.0, 0.0)
+	if e.boss or e.metin:
+		flash(e.position, Color("#ff7a3a"), 4.0, 6.0)
 	e.die()
 	Game.changed.emit()
 
@@ -1243,12 +1275,12 @@ func slash_mesh() -> ArrayMesh:
 
 
 ## Vuruş kıvılcımları.
-func sparks(pos: Vector3, col: Color, amount: int = 8, spread: float = 3.0) -> void:
+func sparks(pos: Vector3, col: Color, amount: int = 8, spread: float = 3.0, glow: float = 3.0) -> void:
 	var p := CPUParticles3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.09, 0.09, 0.09)
 	p.mesh = mesh
-	p.material_override = Art.mat(col, 0.4, 0.0, 3.0)
+	p.material_override = Art.mat(col, 0.4, 0.0, glow)
 	p.amount = amount
 	p.one_shot = true
 	p.explosiveness = 1.0
@@ -1281,6 +1313,22 @@ func effect(pos: Vector3, col: Color, radius: float) -> void:
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "scale", Vector3(radius, 0.5, radius), 0.3)
 	tw.tween_callback(mi.queue_free)
+	flash(pos, col, radius)
+
+
+## Becerilerde renkli ışık patlaması
+func flash(pos: Vector3, col: Color, radius: float = 2.0, energy: float = 4.0) -> void:
+	if Game.gfx == 0:
+		return
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = maxf(4.0, radius * 2.6)
+	l.position = pos + Vector3(0, 1.2, 0)
+	world.add_child(l)
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, 0.45)
+	tw.tween_callback(l.queue_free)
 
 
 func do_interact() -> void:
