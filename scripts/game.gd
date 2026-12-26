@@ -9,7 +9,15 @@ const MAX_LEVEL := 99
 const SLOTS := ["Kask", "Zırh", "Kılıç", "Yay", "Ayakkabı", "Bilezik", "Küpe", "Kolye"]
 const BONUS_NAMES := ["Saldırı %", "Can %", "Kritik %", "XP %", "Can çalma", "Hız %"]
 const BONUS_RANGE := [[2, 10], [2, 10], [1, 6], [2, 8], [1, 5], [2, 6]]
-const PLUS_CHANCE := [100, 95, 90, 80, 70, 60, 45, 35, 25]
+const PLUS_CHANCE := [100, 90, 80, 70, 60, 50, 40, 30, 20]
+## +basma için gereken bölge parçası sayısı (her + daha fazla ister)
+const PLUS_PARTS := [1, 2, 3, 4, 5, 7, 9, 12, 15]
+const LUCK_BONUS := 10
+const RED_HEAL := 0.2
+const BLUE_MANA := 0.45
+const BLUE_PRICE := 12
+const PET_MAX := 40
+const BOSS_EVERY := 600.0
 const RARITY_NAMES := ["Sıradan", "Büyülü", "Nadir", "Efsanevi"]
 const RARITY_COLORS := ["#e8e4d8", "#6aa8ff", "#ffd94a", "#ff8a2a"]
 const RARITY_MULT := [1.0, 1.05, 1.15, 1.35]
@@ -34,9 +42,6 @@ const BOOK_MAX := 26
 const GRAND_MAX := 36
 const PERFECT := 37
 const INV_SIZE := 90
-const HORSE_PRICE := 500
-const HORSE_LV_REQ := 10
-const HAY_PRICE := 10
 ## Her 5 seviyede bir silah (Sv 1, 5, 10 ... 95)
 const SWORD_NAMES := ["Kısa Kılıç", "Demir Kılıç", "Bozkır Palası", "Kurt Dişi", "Gök Kılıcı", "Ötüken Kılıcı", "Börü Kılıcı", "Alp Kılıcı", "Han Kılıcı", "Albastı Kılıcı", "Ulu Kılıç", "Kemik Kılıç", "Kor Kılıcı", "Buz Kılıcı", "Gök Bekçisi", "Gölge Kılıcı", "Tulpar Kılıcı", "Umay Kılıcı", "Erlik Kılıcı", "Tengri Kılıcı"]
 const BOW_NAMES := ["Kısa Yay", "Av Yayı", "Bozkır Yayı", "Kurt Yayı", "Gök Yayı", "Ötüken Yayı", "Börü Yayı", "Alp Yayı", "Han Yayı", "Albastı Yayı", "Ulu Yay", "Kemik Yay", "Kor Yayı", "Buz Yayı", "Kartal Yayı", "Gölge Yayı", "Tulpar Yayı", "Umay Yayı", "Erlik Yayı", "Tengri Yayı"]
@@ -47,17 +52,24 @@ const POTION_PRICE := 15
 const PET_PRICE := 300
 
 const FIRST_QUESTS := [
-	{"text": "Ormanda 10 Kurt avla", "kind": "Kurt", "need": 10, "lv": 1, "xp": 150, "gold": 60},
-	{"text": "15 Yaban Domuzu avla", "kind": "Yaban Domuzu", "need": 15, "lv": 3, "xp": 1500, "gold": 120},
-	{"text": "20 Eşkıya avla", "kind": "Eşkıya", "need": 20, "lv": 5, "xp": 5000, "gold": 200},
-	{"text": "15 Ayı avla", "kind": "Ayı", "need": 15, "lv": 7, "xp": 12000, "gold": 300},
+	{"text": "Ormanda 10 Kurt avla", "kind": "Kurt", "need": 10, "lv": 1, "xp": 40, "gold": 60},
+	{"text": "15 Yaban Domuzu avla", "kind": "Yaban Domuzu", "need": 15, "lv": 3, "xp": 180, "gold": 120},
+	{"text": "20 Eşkıya avla", "kind": "Eşkıya", "need": 20, "lv": 5, "xp": 520, "gold": 200},
+	{"text": "15 Ayı avla", "kind": "Ayı", "need": 15, "lv": 7, "xp": 1100, "gold": 300},
 ]
 
 var level := 1
 var xp := 0
 var gold := 30
 var potions := 3
-var parts := 0
+var parts := 0  # eski kayıtlar için; artık mats kullanılıyor
+var mats := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var luck := 0
+var blue := 3
+var pet_lv := 1
+var pet_xp := 0
+var pet_food := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var boss_timer := BOSS_EVERY
 var scrolls := 0
 var weapon := 0
 var inventory: Array = []
@@ -73,10 +85,6 @@ var skill_lv := [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 var skill_points := 0
 var books := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 var soul_stones := 0
-var horse_lv := 0
-var horse_xp := 0
-var stamina := 100.0
-var hay := 0
 var gfx := 1
 var side := {}
 var char_style := 0
@@ -109,7 +117,7 @@ func xp_needed(l: int = -1) -> int:
 func add_xp(amount: int) -> int:
 	if level >= MAX_LEVEL:
 		return 0
-	var mult := 1.0 + bonus(3) / 100.0 + (0.05 if has_pet else 0.0)
+	var mult := 1.0 + bonus(3) / 100.0 + pet_bonus("xp") / 100.0
 	xp += int(round(amount * mult))
 	var gained := 0
 	while level < MAX_LEVEL and xp >= xp_needed():
@@ -176,11 +184,11 @@ func bonus(kind: int) -> float:
 
 
 func attack_power() -> float:
-	return (10.0 + level * 4.0 + gear("atk")) * (1.0 + (bonus(0) + perm_atk) / 100.0)
+	return (10.0 + level * 4.0 + gear("atk")) * (1.0 + (bonus(0) + perm_atk + pet_bonus("atk")) / 100.0)
 
 
 func max_hp() -> float:
-	return (100.0 + (level - 1) * 18.0 + gear("hp")) * (1.0 + bonus(1) / 100.0)
+	return (100.0 + (level - 1) * 18.0 + gear("hp")) * (1.0 + (bonus(1) + pet_bonus("hp")) / 100.0)
 
 
 func max_mana() -> float:
@@ -281,28 +289,58 @@ func sell(index: int) -> void:
 	changed.emit()
 
 
+## Eşyanın seviyesine göre hangi bölgenin parçası gerekir (Sv1-10 → 0, 11-20 → 1 ...)
+static func mat_region(lv: int) -> int:
+	return clampi(int((lv - 1) / 10), 0, 9)
+
+
+func mat_name(r: int) -> String:
+	return "%s Parçası" % World.REGIONS[r].name
+
+
+## [parça sayısı, altın, parça bölgesi]
 func upgrade_cost(it: Dictionary) -> Array:
-	var p := int(it.plus)
-	return [p + 1, int(40.0 * (p + 1) * (1.0 + float(it.lv) / 10.0))]
+	var p := mini(int(it.plus), 8)
+	return [PLUS_PARTS[p], int(40.0 * (p + 1) * (1.0 + float(it.lv) / 10.0)), mat_region(int(it.lv))]
 
 
-func upgrade(key: String) -> void:
-	var it: Dictionary = equipped[key]
+func upgrade_chance(it: Dictionary, use_luck: bool) -> int:
+	return mini(100, PLUS_CHANCE[mini(int(it.plus), 8)] + (LUCK_BONUS if use_luck and luck > 0 else 0))
+
+
+func can_upgrade(it: Dictionary) -> bool:
+	var cost := upgrade_cost(it)
+	return int(it.plus) < 9 and mats[cost[2]] >= cost[0] and gold >= cost[1]
+
+
+func upgrade_item(it: Dictionary, use_luck: bool = false) -> void:
 	var p := int(it.plus)
 	if p >= 9:
 		return
 	var cost := upgrade_cost(it)
-	if parts < cost[0] or gold < cost[1]:
-		message.emit("Yetersiz malzeme: %d parça, %d altın gerekir" % [cost[0], cost[1]])
+	if mats[cost[2]] < cost[0] or gold < cost[1]:
+		message.emit("Yetersiz: %d %s, %d altın gerekir" % [cost[0], mat_name(cost[2]), cost[1]])
 		return
-	parts -= cost[0]
+	var chance := upgrade_chance(it, use_luck)
+	mats[cost[2]] -= cost[0]
 	gold -= cost[1]
-	if randi() % 100 < PLUS_CHANCE[p]:
+	if use_luck and luck > 0:
+		luck -= 1
+	if randi() % 100 < chance:
 		it.plus = p + 1
 		message.emit("Başarılı! %s" % item_name(it))
 	else:
 		message.emit("Yükseltme başarısız oldu, malzemeler gitti")
+	hp = minf(hp, max_hp())
 	changed.emit()
+
+
+func upgrade(key: String, use_luck: bool = false) -> void:
+	upgrade_item(equipped[key], use_luck)
+
+
+func upgrade_inv(index: int, use_luck: bool = false) -> void:
+	upgrade_item(inventory[index], use_luck)
 
 
 func roll_bonus() -> Array:
@@ -468,54 +506,50 @@ func book_name(idx: int) -> String:
 	return GROUPS[idx / 5].skills[idx % 5][0]
 
 
-# ---------- Binek (at) ----------
+# ---------- Pet ----------
 
-func horse_tier() -> String:
-	if horse_lv <= 0:
-		return "Atın yok"
-	if horse_lv <= 10:
-		return "Acemi At"
-	if horse_lv <= 20:
-		return "Zırhlı At"
-	return "Savaş Atı"
+func pet_xp_needed() -> int:
+	return int(60.0 * pow(float(pet_lv), 1.7))
 
 
-func horse_speed() -> float:
-	return 1.45 + 0.02 * horse_lv
+## Boss parçasının pete verdiği deneyim, haritaya göre artar.
+static func food_xp(r: int) -> int:
+	return int(20.0 * pow(float(r + 1), 1.6))
 
 
-func horse_xp_needed() -> int:
-	return 15 + horse_lv * 10
+func pet_bonus(kind: String) -> float:
+	if not has_pet:
+		return 0.0
+	match kind:
+		"xp": return 3.0 + pet_lv * 0.2
+		"atk": return pet_lv * 0.5
+		"hp": return pet_lv * 0.5
+	return 0.0
 
 
-func add_horse_xp(n: int) -> void:
-	if horse_lv <= 0 or horse_lv >= 21:
+func feed_pet(r: int, n: int = -1) -> void:
+	if not has_pet or pet_food[r] <= 0:
 		return
-	horse_xp += n
-	while horse_lv < 21 and horse_xp >= horse_xp_needed():
-		horse_xp -= horse_xp_needed()
-		horse_lv += 1
-		message.emit("Atın seviye atladı: %d (%s)" % [horse_lv, horse_tier()])
+	var count: int = int(pet_food[r]) if n < 0 else mini(n, int(pet_food[r]))
+	var ups := 0
+	for i in count:
+		if pet_lv >= PET_MAX:
+			break
+		pet_food[r] -= 1
+		pet_xp += food_xp(r)
+		while pet_lv < PET_MAX and pet_xp >= pet_xp_needed():
+			pet_xp -= pet_xp_needed()
+			pet_lv += 1
+			ups += 1
+	if ups > 0:
+		message.emit("Petin seviye atladı: %d" % pet_lv)
+	hp = minf(hp, max_hp())
 	changed.emit()
 
 
-func buy_horse() -> void:
-	if horse_lv > 0 or level < HORSE_LV_REQ or gold < HORSE_PRICE:
-		return
-	gold -= HORSE_PRICE
-	horse_lv = 1
-	stamina = 100.0
-	hay += 5
-	message.emit("Artık bir atın var! Binek tuşuyla bin.")
-	changed.emit()
-
-
-func feed_horse() -> void:
-	if hay <= 0 or stamina >= 100.0:
-		return
-	hay -= 1
-	stamina = minf(100.0, stamina + 50.0)
-	changed.emit()
+func feed_pet_all() -> void:
+	for r in 10:
+		feed_pet(r)
 
 
 func teleport_cost(ri: int) -> int:
@@ -533,10 +567,10 @@ func build_quests() -> Array:
 		var hi := int(def.lv[1])
 		if i > 0:
 			var mob: Array = def.mobs[0]
-			list.append({"text": "%s: 30 %s avla" % [def.name, mob[0]], "kind": mob[0], "need": 30, "lv": lo, "xp": int(xp_needed(lo) * 0.4), "gold": lo * 25})
+			list.append({"text": "%s: 30 %s avla" % [def.name, mob[0]], "kind": mob[0], "need": 30, "lv": lo, "xp": int(xp_needed(lo) * 0.12), "gold": lo * 25})
 			var mob2: Array = def.mobs[def.mobs.size() - 1]
-			list.append({"text": "%s: 30 %s avla" % [def.name, mob2[0]], "kind": mob2[0], "need": 30, "lv": lo + 5, "xp": int(xp_needed(lo + 5) * 0.4), "gold": (lo + 5) * 25})
-		list.append({"text": "Seviye %d görevi: %s bossunu yen (%s)" % [hi, def.dungeon, def.boss[0]], "kind": def.boss[0], "need": 1, "lv": hi, "xp": int(xp_needed(hi) * 0.6), "gold": hi * 80, "perm": 5})
+			list.append({"text": "%s: 30 %s avla" % [def.name, mob2[0]], "kind": mob2[0], "need": 30, "lv": lo + 5, "xp": int(xp_needed(lo + 5) * 0.12), "gold": (lo + 5) * 25})
+		list.append({"text": "Seviye %d görevi: %s bossunu yen (%s)" % [hi, def.dungeon, def.boss[0]], "kind": def.boss[0], "need": 1, "lv": hi, "xp": int(xp_needed(hi) * 0.2), "gold": hi * 80, "perm": 5})
 	return list
 
 
@@ -606,11 +640,11 @@ func new_side_quest() -> void:
 	var def: Dictionary = World.REGIONS[ri]
 	if randf() < 0.3:
 		var n := 2 + level / 30
-		side = {"type": "metin", "target": "", "text": "%s: %d metin taşı kır" % [def.name, n], "need": n, "count": 0, "xp": int(xp_needed() * 0.08), "gold": level * 20}
+		side = {"type": "metin", "target": "", "text": "%s: %d metin taşı kır" % [def.name, n], "need": n, "count": 0, "xp": int(xp_needed() * 0.03), "gold": level * 8}
 	else:
 		var mob: Array = def.mobs[randi() % def.mobs.size()]
 		var n := 20 + level / 2
-		side = {"type": "kill", "target": mob[0], "text": "%d %s avla" % [n, mob[0]], "need": n, "count": 0, "xp": int(xp_needed() * 0.05), "gold": level * 12}
+		side = {"type": "kill", "target": mob[0], "text": "%d %s avla" % [n, mob[0]], "need": n, "count": 0, "xp": int(xp_needed() * 0.02), "gold": level * 5}
 	changed.emit()
 
 
@@ -651,13 +685,13 @@ func claim_side() -> void:
 func save_game() -> void:
 	var data := {
 		"v": 1, "level": level, "xp": xp, "gold": gold, "potions": potions,
-		"parts": parts, "scrolls": scrolls, "weapon": weapon,
+		"mats": mats, "luck": luck, "blue": blue, "pet_lv": pet_lv, "pet_xp": pet_xp, "pet_food": pet_food, "boss_timer": boss_timer, "scrolls": scrolls, "weapon": weapon,
 		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
 		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
 		"skill_lv": skill_lv, "skill_points": skill_points, "books": books, "soul_stones": soul_stones,
 		"side": side,
 		"gfx": gfx, "show_fps": show_fps, "switches": switches, "char_style": char_style,
-		"group": group, "horse_lv": horse_lv, "horse_xp": horse_xp, "stamina": stamina, "hay": hay,
+		"group": group,
 		"quest_active": quest_active,
 	}
 	var tmp := SAVE_PATH + ".tmp"
@@ -679,7 +713,19 @@ func load_game() -> void:
 	xp = maxi(0, int(d.get("xp", 0)))
 	gold = maxi(0, int(d.get("gold", 0)))
 	potions = maxi(0, int(d.get("potions", 0)))
-	parts = maxi(0, int(d.get("parts", 0)))
+	if d.get("mats") is Array:
+		for i in mini(10, d.mats.size()):
+			mats[i] = maxi(0, int(d.mats[i]))
+	else:
+		mats[0] = maxi(0, int(d.get("parts", 0)))
+	if d.get("pet_food") is Array:
+		for i in mini(10, d.pet_food.size()):
+			pet_food[i] = maxi(0, int(d.pet_food[i]))
+	luck = maxi(0, int(d.get("luck", 0)))
+	blue = maxi(0, int(d.get("blue", 3)))
+	pet_lv = clampi(int(d.get("pet_lv", 1)), 1, PET_MAX)
+	pet_xp = maxi(0, int(d.get("pet_xp", 0)))
+	boss_timer = clampf(float(d.get("boss_timer", BOSS_EVERY)), 0.0, BOSS_EVERY)
 	scrolls = maxi(0, int(d.get("scrolls", 0)))
 	weapon = clampi(int(d.get("weapon", 0)), 0, 1)
 	if d.get("inventory") is Array:
@@ -701,10 +747,6 @@ func load_game() -> void:
 	if d.get("books") is Array:
 		for i in mini(10, d.books.size()):
 			books[i] = maxi(0, int(d.books[i]))
-	horse_lv = clampi(int(d.get("horse_lv", 0)), 0, 21)
-	horse_xp = maxi(0, int(d.get("horse_xp", 0)))
-	stamina = clampf(float(d.get("stamina", 100.0)), 0.0, 100.0)
-	hay = maxi(0, int(d.get("hay", 0)))
 	gfx = clampi(int(d.get("gfx", 1)), 0, 3)
 	if d.get("side") is Dictionary:
 		side = d.side

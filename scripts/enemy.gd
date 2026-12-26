@@ -117,9 +117,13 @@ func xp_reward() -> int:
 
 
 func gold_reward() -> int:
+	var base := level + randi() % (level / 2 + 2)
 	if metin:
-		return int((level * 2 + randi() % (level + 3)) * 6)
-	return int((level * 2 + randi() % (level + 3)) * (10 if boss else 1))
+		return base * 4
+	if boss:
+		return base * 6
+	# Her canavar az az altın verir
+	return maxi(1, base / 2)
 
 
 func take_hit(amount: float) -> void:

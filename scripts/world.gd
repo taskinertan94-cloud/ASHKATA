@@ -279,7 +279,6 @@ static func build_town(root: Node3D) -> Dictionary:
 		{"name": "Demirci", "pos": smith + Vector3(1.4, 0, 2.2), "act": "smith", "model": "barbarian"},
 		{"name": "Tüccar", "pos": shop + Vector3(-1.6, 0, 0), "act": "shop", "model": "rogue"},
 		{"name": "Terbiyeci", "pos": pet + Vector3(2.6, 0, 0.4), "act": "pet", "model": "knight"},
-		{"name": "Seyis", "pos": pet + Vector3(1.0, 0, -3.6), "act": "horse", "model": "rogue", "tint": Color("#c8a888")},
 		{"name": "Işınlayıcı", "pos": Vector3(4.5, 0, -12.5), "act": "map", "model": "mage", "tint": Color("#a0b8ff")},
 		{"name": "Yaşlı Kam", "pos": elder, "act": "quest", "model": "mage"},
 	]

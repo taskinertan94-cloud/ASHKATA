@@ -27,6 +27,8 @@ var respawns: Array = []
 var target: Enemy = null
 var atk_cd := 0.0
 var potion_cd := 0.0
+var blue_cd := 0.0
+var world_boss: Enemy = null
 var skill_cd := [0.0, 0.0, 0.0, 0.0, 0.0]
 var stealth := 0.0
 var swift := 0.0
@@ -244,6 +246,13 @@ func make_pet() -> void:
 	if pet_rig == null:
 		pet_model = Models.fox(pet)
 	pet.position = player.position + Vector3(1.2, 0, 1.2)
+	pet_grow()
+
+
+## Pet seviye aldıkça büyür.
+func pet_grow() -> void:
+	if pet:
+		pet.scale = Vector3.ONE * (1.0 + Game.pet_lv * 0.02)
 
 
 # ---------- Bölgeler ----------
@@ -258,6 +267,7 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 	for c in world.get_children():
 		c.queue_free()
 	enemies.clear()
+	world_boss = null
 	for l in loots:
 		l.node.queue_free()
 	loots.clear()
@@ -326,6 +336,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	atk_cd -= dt
 	potion_cd -= dt
+	blue_cd -= dt
 	attack_anim = maxf(0.0, attack_anim - dt * 3.5)
 	for i in 5:
 		skill_cd[i] = maxf(0.0, skill_cd[i] - dt)
@@ -367,22 +378,13 @@ func _process(delta: float) -> void:
 				mi.transparency = 0.6 if was_hidden else 0.0
 	else:
 		Models.animate_humanoid(pmodel, walk_phase, 1.0 if (moving or approached) else 0.0, attack_anim)
-	if mounted:
-		if horse_rig:
-			horse_rig.loop("run" if (moving or approached) else "idle", 1.2)
-		if moving:
-			Game.stamina = maxf(0.0, Game.stamina - 1.2 * dt)
-		if Game.stamina <= 0.0:
-			Game.message.emit("Atın yoruldu. Saman ver ya da dinlendir.")
-			set_mounted(false)
-	else:
-		Game.stamina = minf(100.0, Game.stamina + 3.0 * dt)
 	Game.mana = minf(Game.max_mana(), Game.mana + (25.0 if info.get("safe", false) else 5.0) * dt)
 	update_enemies(dt)
 	update_arrows(dt)
 	update_loot(dt)
 	update_respawns(dt)
 	update_pet(dt)
+	update_world_boss(dt)
 	update_interact()
 	if info.get("safe", false) and not dead:
 		Game.heal(Game.max_hp() * 0.15 * dt)
@@ -406,8 +408,6 @@ func speed() -> float:
 	var v := 6.2 * (1.0 + Game.bonus(5) / 100.0)
 	if swift > 0.0:
 		v *= 1.4
-	if mounted:
-		v *= Game.horse_speed()
 	return v
 
 
@@ -472,11 +472,6 @@ func pick_target() -> void:
 
 func try_attack(dt: float, moving: bool) -> bool:
 	if target == null:
-		return false
-	if mounted and Game.horse_lv < 11:
-		if warned_horse <= 0.0:
-			warned_horse = 3.0
-			Game.message.emit("Acemi atın üstünde saldıramazsın (at Sv 11 gerekir)")
 		return false
 	var d := flat(target.position, player.position)
 	var reach := 2.3 if Game.weapon == 0 else 11.0
@@ -543,11 +538,15 @@ func kill(e: Enemy) -> void:
 	enemies.erase(e)
 	if target == e:
 		target = null
-	drop(e.position, "gold", {"n": e.gold_reward()})
+	var g := e.gold_reward()
+	if g > 0:
+		drop(e.position, "gold", {"n": g})
 	Game.quest_kill(e.kind, e.metin)
-	if mounted:
-		Game.add_horse_xp(1)
-	Game.add_xp(e.xp_reward())
+	Game.add_xp(int(e.xp_reward() * xp_factor(e.level)))
+	if e == world_boss:
+		world_boss = null
+		Game.boss_timer = Game.BOSS_EVERY
+		Game.message.emit("Dünya bossu yenildi! Sıradaki 10 dakika sonra.")
 	drop_rewards(e)
 	if e.camp >= 0:
 		respawns.append([e.respawn_time, e.camp])
@@ -555,18 +554,31 @@ func kill(e: Enemy) -> void:
 	Game.changed.emit()
 
 
+## Metin2 usulü seviye farkı: kendinden çok düşük canavar az XP verir.
+func xp_factor(mob_lv: int) -> float:
+	var diff := mob_lv - Game.level
+	if diff >= 5:
+		return 1.2
+	if diff >= -5:
+		return 1.0
+	return maxf(0.03, 1.0 + (diff + 5) * 0.1)
+
+
 func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
+	var mr := Game.mat_region(e.level)
 	if e.metin:
-		# Her metin: 1 Beceri Kitabı + 1 rastgele ek ödül
+		# Her metin: 1 Beceri Kitabı + 1 Uğur Taşı (+%10 basma şansı) + parça + 1 rastgele ek
 		drop(e.position, "book", {"s": Game.random_book()})
+		drop(e.position, "luck")
+		drop(e.position, "part", {"r": mr})
 		var roll := randf()
 		if roll < 0.35:
 			drop(e.position, "scroll")
 		elif roll < 0.6:
 			drop(e.position, "item", Game.make_item(e.level, 2.0, [0, 1, 4, 5, 6, 7].pick_random()))
-		elif roll < 0.85:
-			drop(e.position, "part")
+		elif roll < 0.8:
+			drop(e.position, "blue")
 		else:
 			drop(e.position, "potion")
 		if e.level >= 30 and randf() < 0.2:
@@ -575,28 +587,35 @@ func drop_rewards(e: Enemy) -> void:
 			drop(e.position, "soul")
 		return
 	if e.boss:
-		if randf() < 0.5:
+		# Bosslar pet parçası düşürür; değeri haritaya göre artar
+		for i in 1 + (1 if randf() < 0.4 else 0) + (1 if e == world_boss else 0):
+			drop(e.position, "food", {"r": ri})
+		for i in 1 + randi() % 2:
+			drop(e.position, "part", {"r": mr})
+		if randf() < 0.3:
 			drop(e.position, "book", {"s": Game.random_book()})
 		if randf() < 0.15:
 			drop(e.position, "soul")
-	elif randf() < 0.002:
-		drop(e.position, "book", {"s": Game.random_book()})
-	var item_chance := 0.6 if e.boss else (0.03 if dungeon else 0.015) * (2.0 if e.elite else 1.0)
-	if randf() < item_chance:
-		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
-	if dungeon:
-		if e.boss:
-			for i in 3 + randi() % 3:
-				drop(e.position, "part")
+		if dungeon:
 			for i in 2:
 				drop(e.position, "scroll")
-		else:
-			if randf() < 0.3:
-				drop(e.position, "part")
-			if randf() < 0.07:
-				drop(e.position, "scroll")
-	if randf() < 0.05:
+	else:
+		if randf() < 0.002:
+			drop(e.position, "book", {"s": Game.random_book()})
+		# Hayvanlardan parça her zaman düşmez
+		var pc := (0.08 if dungeon else 0.04) * (2.5 if e.elite else 1.0)
+		if randf() < pc:
+			drop(e.position, "part", {"r": mr})
+		if dungeon and randf() < 0.05:
+			drop(e.position, "scroll")
+	# Eşya düşmesi nadir: 1 yıllık oyun
+	var item_chance := (0.25 if e == world_boss else 0.15) if e.boss else (0.006 if dungeon else 0.003) * (2.0 if e.elite else 1.0)
+	if randf() < item_chance:
+		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
+	if randf() < 0.025:
 		drop(e.position, "potion")
+	elif randf() < 0.025:
+		drop(e.position, "blue")
 
 
 func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
@@ -627,9 +646,21 @@ func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
 			lcol = Color("#ff6aff")
 			Art.ball(n, 0.16, Vector3.ZERO, Color("#d050ff"), -1.0, 2.5)
 		"part":
-			label = "Yükseltme Parçası"
+			label = Game.mat_name(int(item.r))
 			lcol = Color("#5ac8ff")
 			Art.cyl(n, 0.0, 0.18, 0.45, Vector3.ZERO, lcol, 0.2, 2.0)
+		"luck":
+			label = "Uğur Taşı"
+			lcol = Color("#7dff9a")
+			Art.ball(n, 0.17, Vector3.ZERO, Color("#3adf6a"), -1.0, 2.5)
+		"food":
+			label = "Boss Ruhu (%s)" % World.REGIONS[int(item.r)].name
+			lcol = Color("#ffa04a")
+			Art.ball(n, 0.2, Vector3.ZERO, Color("#ff7a20"), -1.0, 3.0)
+		"blue":
+			label = "Mavi İksir"
+			lcol = Color("#7ab0ff")
+			Art.ball(n, 0.16, Vector3.ZERO, Color("#3a6ae0"), -1.0, 1.4)
 		"switch":
 			label = "Efsun Değiştirme Kağıdı"
 			lcol = Color("#9ae0ff")
@@ -670,8 +701,17 @@ func update_loot(dt: float) -> void:
 				Game.soul_stones += 1
 				Game.message.emit("Ruh Taşı!")
 			"part":
-				Game.parts += 1
+				Game.mats[int(l.item.r)] += 1
 				hud.floater(n.position + Vector3.UP, "+1 parça", Color("#5ac8ff"))
+			"luck":
+				Game.luck += 1
+				Game.message.emit("Uğur Taşı! (+%10 basma şansı)")
+			"food":
+				Game.pet_food[int(l.item.r)] += 1
+				Game.message.emit("Boss Ruhu! Petini besle.")
+			"blue":
+				Game.blue += 1
+				hud.floater(n.position + Vector3.UP, "+1 mavi iksir", Color("#7ab0ff"))
 			"scroll":
 				Game.scrolls += 1
 				Game.message.emit("Efsun Ekleme Kağıdı!")
@@ -843,14 +883,16 @@ func _on_action(id: String) -> void:
 			Game.changed.emit()
 		"potion":
 			use_potion()
-		"mount":
-			toggle_mount()
+		"blue":
+			use_blue()
 		"detector":
 			start_detector()
 		"interact":
 			do_interact()
 		"pet_bought":
 			make_pet()
+		"pet_fed":
+			pet_grow()
 		"char":
 			build_player()
 		"gfx":
@@ -876,9 +918,53 @@ func use_potion() -> void:
 		return
 	Game.potions -= 1
 	potion_cd = 1.0
-	Game.heal(Game.max_hp() * 0.45)
+	Game.heal(Game.max_hp() * Game.RED_HEAL)
 	effect(player.position, Color("#e0455a"), 1.6)
 	Game.changed.emit()
+
+
+func use_blue() -> void:
+	if Game.blue <= 0 or blue_cd > 0.0 or Game.mana >= Game.max_mana():
+		return
+	Game.blue -= 1
+	blue_cd = 1.0
+	Game.mana = minf(Game.max_mana(), Game.mana + Game.max_mana() * Game.BLUE_MANA)
+	effect(player.position, Color("#4a7ae0"), 1.6)
+	Game.changed.emit()
+
+
+# ---------- Dünya bossu: bulunduğun haritada 10 dakikada bir ----------
+
+func update_world_boss(dt: float) -> void:
+	if region != "field":
+		hud.boss_text = ""
+		return
+	if world_boss and is_instance_valid(world_boss) and not world_boss.dead:
+		hud.boss_text = "Dünya bossu sahada: %s" % world_boss.kind
+		return
+	Game.boss_timer -= dt
+	hud.boss_text = "Dünya bossu: %d:%02d" % [int(Game.boss_timer) / 60, int(Game.boss_timer) % 60]
+	if Game.boss_timer <= 0.0:
+		spawn_world_boss()
+
+
+func spawn_world_boss() -> void:
+	var def: Dictionary = World.REGIONS[ri]
+	var spots: Array = []
+	for c in info.camps:
+		if not c.get("metin", false) and not c.get("boss", false) and flat(c.pos, player.position) > 25.0:
+			spots.append(c.pos)
+	var pos: Vector3 = spots.pick_random() if not spots.is_empty() else player.position + Vector3(20, 0, 0)
+	var e := Enemy.new()
+	e.setup(def.boss, int(def.lv[1]), "boss", float(info.difficulty))
+	e.home = pos + Vector3(4, 0, 4)
+	e.position = e.home
+	e.camp = -1
+	world.add_child(e)
+	enemies.append(e)
+	world_boss = e
+	Game.boss_timer = Game.BOSS_EVERY
+	Game.message.emit("Dünya bossu ortaya çıktı: %s! Haritada kırmızı yıldız." % def.boss[0])
 
 
 # ---------- Metin dedektörü ----------
@@ -929,38 +1015,8 @@ func update_detector(dt: float) -> void:
 	hud.detector_text = "Metin Taşı Sv%d: %d m" % [detector_target.level, int(d)]
 
 
-# ---------- Binek ----------
-
-func toggle_mount() -> void:
-	if Game.horse_lv <= 0:
-		Game.message.emit("Atın yok. Köydeki Seyis'ten alabilirsin (Sv %d)." % Game.HORSE_LV_REQ)
-		return
-	if not mounted and Game.stamina < 10.0:
-		Game.message.emit("Atın çok yorgun. Saman ver.")
-		return
-	set_mounted(not mounted)
-
-
-func set_mounted(on: bool) -> void:
-	if on == mounted:
-		return
-	mounted = on
-	if on:
-		horse = Node3D.new()
-		player.add_child(horse)
-		horse_rig = Assets.rig("horse_white" if Game.horse_lv >= 21 else "horse", horse)
-		if prig:
-			prig.root.position.y = [1.05, 1.2, 1.45][Game.char_style]
-			prig.root.position.z = -0.25
-		effect(player.position, Color("#ffe08a"), 1.6)
-	else:
-		if horse:
-			horse.queue_free()
-		horse = null
-		horse_rig = null
-		if prig:
-			prig.root.position = Vector3.ZERO
-	Game.changed.emit()
+func set_mounted(_on: bool) -> void:
+	pass
 
 
 # ---------- Skiller ----------
@@ -983,9 +1039,6 @@ func skill_ready(i: int) -> bool:
 		return false
 	if info.get("safe", false):
 		Game.message.emit("Köyde savaşamazsın")
-		return false
-	if mounted and Game.horse_lv < 21:
-		Game.message.emit("At üstünde skill için Savaş Atı (Sv 21) gerekir")
 		return false
 	if Game.mana < Game.skill_cost(i):
 		Game.message.emit("Ruh gücün yetersiz")
@@ -1240,8 +1293,6 @@ func do_interact() -> void:
 			hud.open_shop()
 		"pet":
 			hud.open_pet()
-		"horse":
-			hud.open_horse()
 		"quest":
 			hud.open_quest()
 		"map":

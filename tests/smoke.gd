@@ -30,7 +30,7 @@ func run() -> void:
 	await process_frame
 	var g = root.get_node("Game")
 	print("DBG ", g.get_instance_id(), " ", g.level, " ", g.gold)
-	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]; g.books = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.skill_points = 0; g.group = -1; g.horse_lv = 0; g.hay = 0; g.stamina = 100.0; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
+	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.mats = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.luck = 0; g.blue = 3; g.pet_lv = 1; g.pet_xp = 0; g.pet_food = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.boss_timer = 600.0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]; g.books = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.skill_points = 0; g.group = -1; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await wait(0.5)
@@ -52,16 +52,19 @@ func run() -> void:
 	m.hud.close_menu()
 	print("DBG2 ", g.gold, " ", g.has_pet, " ", m.pet, " ", m.hud.current_menu)
 	check(g.has_pet and m.pet != null, "tilki alındı")
-	g.level = 10
-	g.gold = 2000
-	m.player.position = Vector3(-9.0, 0, 5.6)
-	await wait(0.2)
-	check(m.hud.interact_text == "Seyis", "seyis: " + m.hud.interact_text)
-	m._on_action("interact")
-	await wait(0.1)
-	g.buy_horse()
-	m.hud.close_menu()
-	check(g.horse_lv == 1, "at satın alındı")
+	g.pet_food[2] = 3
+	g.feed_pet(2)
+	m._on_action("pet_fed")
+	check(g.pet_lv > 1 and g.pet_bonus("atk") > 0.0 and m.pet.scale.x > 1.0, "pet beslendi, sv %d" % g.pet_lv)
+	g.potions = 5
+	g.hp = 10.0
+	m.potion_cd = 0.0
+	m._on_action("potion")
+	check(absf(g.hp - (10.0 + g.max_hp() * g.RED_HEAL)) < 1.0, "kırmızı iksir az doldurur: %d/%d" % [int(g.hp), int(g.max_hp())])
+	g.mana = 0.0
+	m._on_action("blue")
+	check(g.mana > g.max_mana() * 0.4 and g.blue == 2, "mavi iksir ruh doldurdu")
+	g.hp = g.max_hp()
 	g.level = 5
 	m.player.position = Vector3(10, 0, 9.5)
 	await wait(0.2)
@@ -146,14 +149,24 @@ func run() -> void:
 	for k in 5: m._on_action("skill%d" % k)
 	await wait(0.8)
 	check(m.skill_cd[2] > 0 and m.skill_cd[3] > 0 and m.skill_cd[4] > 0, "bıçak skilleri: %s" % str(m.skill_cd))
-	g.horse_lv = 11
-	var base_speed = m.speed()
-	m._on_action("mount")
+	check(m.xp_factor(1) == 1.0 and m.xp_factor(g.level + 6) > 1.0, "seviye farkı xp")
+	var lvl0 = g.level
+	g.level = 30
+	check(m.xp_factor(10) < 0.1, "düşük canavar az xp: %.2f" % m.xp_factor(10))
+	g.level = lvl0
+	g.boss_timer = 0.05
 	await wait(0.3)
-	check(m.mounted and m.speed() > base_speed * 1.5, "ata bindi, hız %.1f -> %.1f" % [base_speed, m.speed()])
-	await shot("4c_at")
-	m._on_action("mount")
-	check(not m.mounted, "attan indi")
+	check(m.world_boss != null and m.world_boss.boss, "dünya bossu çıktı")
+	await shot("4c_dunya_boss")
+	var food0 = g.pet_food[0]
+	var wb = m.world_boss
+	var wbpos = wb.position
+	wb.hp = 1.0
+	m.damage(wb, 10.0)
+	await wait(0.5)
+	m.player.position = wbpos
+	await wait(1.0)
+	check(m.world_boss == null and g.pet_food[0] > food0 and g.boss_timer > 500.0, "dünya bossu boss ruhu düşürdü")
 	m._on_action("weapon")
 	await wait(0.1)
 	check(g.weapon == 1 and m.sword != null and not m.sword.visible, "yaya geçti, kılıç gizlendi")
@@ -180,14 +193,14 @@ func run() -> void:
 	m.player.position = boss.home + Vector3(0, 0, 3)
 	await wait(0.4)
 	await shot("6_boss")
-	var parts0 = g.parts
+	var parts0 = g.mats[0] + g.mats[1]
 	var lair = boss.home
 	boss.hp = 1.0
 	m.damage(boss, 10.0)
 	await wait(1.0)
 	m.player.position = lair
 	await wait(1.0)
-	check(g.parts > parts0 and g.scrolls >= 2, "boss parça ve kağıt düşürdü: parça %d kağıt %d" % [g.parts, g.scrolls])
+	check(g.mats[0] + g.mats[1] > parts0 and g.scrolls >= 2, "boss parça ve kağıt düşürdü: parça %d kağıt %d" % [g.mats[0], g.scrolls])
 	g.inventory.append(g.make_item(5))
 	m.hud.open_bag()
 	m.hud.sel = {"inv": g.inventory.size() - 1}
@@ -198,9 +211,18 @@ func run() -> void:
 	check(g.equipped["2"].bonus.size() == 1, "efsun eklendi")
 	g.equip(g.inventory.size() - 1)
 	m.hud.close_menu()
-	g.parts = 10; g.gold = 5000
-	g.upgrade("2")
-	check(true, "+basma çalıştı: " + g.item_name(g.equipped["2"]))
+	g.mats = [50, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.gold = 5000; g.luck = 1
+	var arm = {"slot": 1, "lv": 5, "plus": 0, "bonus": [], "r": 0}
+	g.inventory.append(arm)
+	g.equip(g.inventory.size() - 1)
+	check(g.equipped.has("1") and g.equipped["1"].plus == 0, "zırh giyildi +0")
+	g.upgrade("1", true)
+	check(g.luck == 0 and g.mats[0] == 49 and g.equipped["1"].plus == 1, "uğur taşıyla +1: " + g.item_name(g.equipped["1"]))
+	check(g.upgrade_cost({"slot": 1, "lv": 5, "plus": 6, "bonus": []})[0] > 5, "yüksek + daha çok parça")
+	m.hud.open_smith()
+	await wait(0.2)
+	await shot("7b_demirci")
+	m.hud.close_menu()
 	var here = m.region
 	g.hp = 1.0
 	m.invuln = 0.0
