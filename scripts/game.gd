@@ -14,6 +14,12 @@ const RARITY_NAMES := ["Sıradan", "Büyülü", "Nadir", "Efsanevi"]
 const RARITY_COLORS := ["#e8e4d8", "#6aa8ff", "#ffd94a", "#ff8a2a"]
 const RARITY_MULT := [1.0, 1.05, 1.15, 1.35]
 const SKILL_COST := [15.0, 25.0, 30.0]
+const SKILL_NAMES := ["Gölge Adımı", "Bıçak Fırtınası", "Zehir Bulutu"]
+const SKILL_DESC := ["Hedefin arkasına ışınlanıp ağır vurur", "Çevrendeki herkese savrulur (yayla: ok yağmuru)", "Etrafındaki düşmanları zehirler"]
+const MASTER_LV := 17
+const BOOK_MAX := 26
+const GRAND_MAX := 36
+const INV_SIZE := 45
 const POTION_PRICE := 15
 const PET_PRICE := 300
 
@@ -39,6 +45,10 @@ var quest_i := 0
 var quest_count := 0
 var quest_active := false
 var hp := 100.0
+var skill_lv := [1, 1, 1]
+var skill_points := 0
+var books := [0, 0, 0]
+var soul_stones := 0
 var mana := 100.0
 var QUESTS: Array = []
 
@@ -72,6 +82,7 @@ func add_xp(amount: int) -> int:
 		level += 1
 		gained += 1
 	if gained > 0:
+		skill_points += gained
 		hp = max_hp()
 		mana = max_mana()
 		message.emit("Seviye %d!" % level)
@@ -253,6 +264,83 @@ func enchant(key: String) -> void:
 	changed.emit()
 
 
+# ---------- Skiller (Metin2 usulü) ----------
+
+## 1-16 normal, 17 = M1 ... 26 = M10, 27 = G1 ... 36 = G10
+func skill_label(i: int) -> String:
+	var lv: int = skill_lv[i]
+	if lv < MASTER_LV:
+		return str(lv)
+	if lv <= BOOK_MAX:
+		return "M%d" % (lv - MASTER_LV + 1)
+	return "G%d" % (lv - BOOK_MAX)
+
+
+func skill_mult(i: int) -> float:
+	return 1.0 + 0.07 * (int(skill_lv[i]) - 1)
+
+
+func skill_cost(i: int) -> float:
+	return SKILL_COST[i] * (1.0 + 0.02 * (int(skill_lv[i]) - 1))
+
+
+func add_skill_point(i: int) -> void:
+	if skill_points <= 0 or int(skill_lv[i]) >= MASTER_LV:
+		return
+	skill_points -= 1
+	skill_lv[i] = int(skill_lv[i]) + 1
+	if int(skill_lv[i]) == MASTER_LV:
+		message.emit("%s Master oldu! Artık kitapla gelişir." % SKILL_NAMES[i])
+	changed.emit()
+
+
+func book_chance(i: int) -> int:
+	var lv: int = skill_lv[i]
+	if lv < MASTER_LV or lv >= BOOK_MAX:
+		return 0
+	return 70 - (lv - MASTER_LV) * 6
+
+
+func read_book(i: int) -> void:
+	var lv: int = skill_lv[i]
+	if books[i] <= 0:
+		message.emit("Bu skillin kitabı yok. Metin taşlarından düşer.")
+		return
+	if lv < MASTER_LV:
+		message.emit("Önce skill puanıyla Master (17) yapmalısın")
+		return
+	if lv >= BOOK_MAX:
+		message.emit("Kitapla en üst seviyeye ulaştın. Ruh Taşı gerekir.")
+		return
+	books[i] -= 1
+	if randi() % 100 < book_chance(i):
+		skill_lv[i] = lv + 1
+		message.emit("Kitabı okudun: %s %s" % [SKILL_NAMES[i], skill_label(i)])
+	else:
+		message.emit("Kitap yandı! Bir şey öğrenemedin.")
+	changed.emit()
+
+
+func soul_chance(i: int) -> int:
+	var lv: int = skill_lv[i]
+	if lv < BOOK_MAX or lv >= GRAND_MAX:
+		return 0
+	return 45 - (lv - BOOK_MAX) * 4
+
+
+func read_soul(i: int) -> void:
+	var lv: int = skill_lv[i]
+	if soul_stones <= 0 or lv < BOOK_MAX or lv >= GRAND_MAX:
+		return
+	soul_stones -= 1
+	if randi() % 100 < soul_chance(i):
+		skill_lv[i] = lv + 1
+		message.emit("Ruh Taşı işe yaradı: %s %s" % [SKILL_NAMES[i], skill_label(i)])
+	else:
+		message.emit("Ruh Taşı parçalandı...")
+	changed.emit()
+
+
 # ---------- Görevler ----------
 
 ## Her bölgede bir av görevi ve her 10 seviyede bir boss görevi (kalıcı +%5 saldırı).
@@ -319,6 +407,7 @@ func save_game() -> void:
 		"parts": parts, "scrolls": scrolls, "weapon": weapon,
 		"inventory": inventory, "equipped": equipped, "has_pet": has_pet,
 		"perm_atk": perm_atk, "quest_i": quest_i, "quest_count": quest_count,
+		"skill_lv": skill_lv, "skill_points": skill_points, "books": books, "soul_stones": soul_stones,
 		"quest_active": quest_active,
 	}
 	var tmp := SAVE_PATH + ".tmp"
@@ -352,3 +441,11 @@ func load_game() -> void:
 	quest_i = int(d.get("quest_i", 0))
 	quest_count = int(d.get("quest_count", 0))
 	quest_active = bool(d.get("quest_active", false))
+	if d.get("skill_lv") is Array and d.skill_lv.size() == 3:
+		skill_lv = [clampi(int(d.skill_lv[0]), 1, GRAND_MAX), clampi(int(d.skill_lv[1]), 1, GRAND_MAX), clampi(int(d.skill_lv[2]), 1, GRAND_MAX)]
+		skill_points = maxi(0, int(d.get("skill_points", 0)))
+	else:
+		skill_points = level - 1
+	if d.get("books") is Array and d.books.size() == 3:
+		books = [int(d.books[0]), int(d.books[1]), int(d.books[2])]
+	soul_stones = maxi(0, int(d.get("soul_stones", 0)))

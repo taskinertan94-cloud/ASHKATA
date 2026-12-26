@@ -38,6 +38,10 @@ var flash := 0.0
 var parts := {}
 var is_quad := true
 var rig: Rig
+var metin := false
+var wave_request := 0
+var next_wave := 0.75
+var runes: Node3D
 var attack_anim_played := false
 
 
@@ -47,6 +51,9 @@ func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
 	boss = role == "boss"
 	elite = role == "elite"
 	var model: String = mob[1]
+	if role == "metin":
+		build_metin(lv, difficulty)
+		return
 	var sz: float = mob[3]
 	var st: Array = MODEL_STATS.get(model, [1.0, 1.0, 4.0, 1.6, 1.6])
 	var hp_m: float = st[0]
@@ -74,11 +81,42 @@ func setup(mob: Array, lv: int, role: String, difficulty: float) -> void:
 	wander = home
 
 
+## Metin taşı: hareket etmez, vuruldukça etrafına canavar çağırır.
+func build_metin(lv: int, difficulty: float) -> void:
+	metin = true
+	max_hp = (60.0 + lv * 40.0) * 7.0 * difficulty
+	hp = max_hp
+	atk = 0.0
+	height = 3.6
+	reach = 0.0
+	respawn_time = 180.0
+	var col := Color("#2a2430")
+	Art.cyl(self, 1.3, 1.6, 0.4, Vector3(0, 0.2, 0), Color("#4a4440"))
+	var body := Art.cyl(self, 0.55, 0.95, 3.0, Vector3(0, 1.8, 0), col, 0.4)
+	body.rotation.y = 0.4
+	Art.cyl(self, 0.0, 0.55, 0.7, Vector3(0, 3.65, 0), col, 0.4)
+	runes = Art.pivot(self, Vector3.ZERO)
+	for i in 6:
+		var a := i * TAU / 6.0
+		var r := Art.box(runes, Vector3(0.12, 0.5, 0.04), Vector3(cos(a) * 0.82, 1.4 + (i % 2) * 0.9, sin(a) * 0.82), Color("#ff5a3a"), 0.4, 0.0, 3.0)
+		r.rotation.y = -a
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0, 2.2, 0)
+	glow.light_color = Color("#ff6a3a")
+	glow.light_energy = 1.6
+	glow.omni_range = 7.0
+	add_child(glow)
+
+
 func xp_reward() -> int:
+	if metin:
+		return int((8 + level * 6) * 12)
 	return int((8 + level * 6) * (15 if boss else (2 if elite else 1)))
 
 
 func gold_reward() -> int:
+	if metin:
+		return int((level * 2 + randi() % (level + 3)) * 6)
 	return int((level * 2 + randi() % (level + 3)) * (10 if boss else 1))
 
 
@@ -87,6 +125,11 @@ func take_hit(amount: float) -> void:
 	flash = 0.12
 	if state == 0:
 		state = 1
+	if metin:
+		while next_wave > 0.0 and hp / max_hp <= next_wave:
+			wave_request += 1
+			next_wave -= 0.25
+		return
 	if rig and windup <= 0.0 and not boss and hp > 0.0 and randf() < 0.5:
 		rig.action("hit", 1.4, 0.6)
 
@@ -94,6 +137,10 @@ func take_hit(amount: float) -> void:
 func die() -> void:
 	dead = true
 	var tw := create_tween()
+	if metin:
+		tw.tween_property(self, "scale", Vector3(1.3, 0.05, 1.3), 0.5)
+		tw.tween_callback(queue_free)
+		return
 	if rig and rig.has("death"):
 		rig.lock = 0.0
 		rig.action("death", 1.0, 2.0)
@@ -110,6 +157,14 @@ func tick(dt: float, target: Vector3, player_dead: bool) -> float:
 	if dead:
 		return 0.0
 	var dealt := 0.0
+	if metin:
+		flash = maxf(0.0, flash - dt)
+		if poison_t > 0.0:
+			poison_t -= dt
+			hp -= poison_dps * dt
+		runes.rotation.y += dt * 0.6
+		scale = Vector3.ONE * (1.04 if flash > 0.0 else 1.0)
+		return 0.0
 	attack_cd -= dt
 	flash = maxf(0.0, flash - dt)
 	if poison_t > 0.0:

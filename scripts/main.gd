@@ -165,9 +165,9 @@ func spawn_enemy(ci: int) -> void:
 	var c: Dictionary = info.camps[ci]
 	var e := Enemy.new()
 	var lv := randi_range(int(c.lv[0]), int(c.lv[1]))
-	var role := "boss" if c.get("boss", false) else ("elite" if c.get("elite", false) else "mob")
+	var role := "boss" if c.get("boss", false) else ("elite" if c.get("elite", false) else ("metin" if c.get("metin", false) else "mob"))
 	e.setup(c.mob, lv, role, float(info.difficulty))
-	var off := Vector3.ZERO if c.get("boss", false) else Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
+	var off := Vector3.ZERO if (c.get("boss", false) or c.get("metin", false)) else Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
 	e.home = c.pos + off
 	e.position = e.home
 	e.rotation.y = randf() * TAU
@@ -342,7 +342,7 @@ func damage(e: Enemy, amount: float, col: Color = Color.WHITE) -> void:
 	sparks(e.global_position + Vector3(0, e.height * 0.5, 0), Color("#ffd25a") if crit else Color("#ff6a4a"), 14 if crit else 8)
 	var push := e.position - player.position
 	push.y = 0
-	if push.length() > 0.01 and not e.boss:
+	if push.length() > 0.01 and not e.boss and not e.metin:
 		e.position += push.normalized() * 0.25
 	if crit:
 		shake = maxf(shake, 0.18)
@@ -364,13 +364,36 @@ func kill(e: Enemy) -> void:
 	Game.quest_kill(e.kind)
 	Game.add_xp(e.xp_reward())
 	drop_rewards(e)
-	respawns.append([e.respawn_time, e.camp])
+	if e.camp >= 0:
+		respawns.append([e.respawn_time, e.camp])
 	e.die()
 	Game.changed.emit()
 
 
 func drop_rewards(e: Enemy) -> void:
 	var dungeon: bool = info.get("dungeon", false)
+	if e.metin:
+		for k in (2 if randf() < 0.2 else 1):
+			if randf() < 0.75 or k > 0:
+				drop(e.position, "book", {"s": randi() % 3})
+		if randf() < 0.4:
+			drop(e.position, "item", Game.make_item(e.level, 2.0))
+		for k in 1 + randi() % 2:
+			if randf() < 0.5:
+				drop(e.position, "part")
+		if randf() < 0.15:
+			drop(e.position, "scroll")
+		if randf() < 0.04 + e.level * 0.0005:
+			drop(e.position, "soul")
+		drop(e.position, "potion")
+		return
+	if e.boss:
+		if randf() < 0.5:
+			drop(e.position, "book", {"s": randi() % 3})
+		if randf() < 0.15:
+			drop(e.position, "soul")
+	elif randf() < 0.002:
+		drop(e.position, "book", {"s": randi() % 3})
 	var item_chance := 0.6 if e.boss else (0.03 if dungeon else 0.015) * (2.0 if e.elite else 1.0)
 	if randf() < item_chance:
 		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
@@ -408,6 +431,14 @@ func drop(pos: Vector3, kind: String, item: Dictionary = {}) -> void:
 			label = "%d Altın" % int(item.n)
 			for k in 3:
 				Art.cyl(n, 0.12, 0.12, 0.04, Vector3(randf_range(-0.15, 0.15), -0.3 + k * 0.05, randf_range(-0.15, 0.15)), lcol, 0.3, 1.2)
+		"book":
+			label = "Beceri Kitabı: " + Game.SKILL_NAMES[int(item.s)]
+			lcol = Color("#c88aff")
+			Art.box(n, Vector3(0.36, 0.1, 0.28), Vector3.ZERO, Color("#6a2a8a"), 0.6, 0.0, 1.2)
+		"soul":
+			label = "Ruh Taşı"
+			lcol = Color("#ff6aff")
+			Art.ball(n, 0.16, Vector3.ZERO, Color("#d050ff"), -1.0, 2.5)
 		"part":
 			label = "Yükseltme Parçası"
 			lcol = Color("#5ac8ff")
@@ -434,13 +465,19 @@ func update_loot(dt: float) -> void:
 			continue
 		match l.kind:
 			"item":
-				if Game.inventory.size() >= 40:
+				if Game.inventory.size() >= Game.INV_SIZE:
 					continue
 				Game.inventory.append(l.item)
 				Game.message.emit("Eşya: " + Game.item_name(l.item))
 			"gold":
 				Game.gold += int(l.item.n)
 				hud.floater(n.position + Vector3.UP, "+%d altın" % int(l.item.n), Color("#ffd25a"))
+			"book":
+				Game.books[int(l.item.s)] += 1
+				Game.message.emit("Beceri Kitabı: " + Game.SKILL_NAMES[int(l.item.s)])
+			"soul":
+				Game.soul_stones += 1
+				Game.message.emit("Ruh Taşı!")
 			"part":
 				Game.parts += 1
 				hud.floater(n.position + Vector3.UP, "+1 parça", Color("#5ac8ff"))
@@ -488,8 +525,31 @@ func update_enemies(dt: float) -> void:
 		var hit: float = e.tick(dt, player.position, dead)
 		if hit > 0.0:
 			hurt(hit)
+		if e.metin and e.wave_request > 0:
+			e.wave_request -= 1
+			metin_wave(e)
 		if e.hp <= 0.0 and not e.dead:
 			kill(e)
+
+
+## Metin taşı vuruldukça etrafına bölgenin canavarlarını çağırır.
+func metin_wave(stone: Enemy) -> void:
+	if region != "field":
+		return
+	var mobs: Array = World.REGIONS[ri].mobs
+	sparks(stone.position + Vector3(0, 2.0, 0), Color("#ff5a3a"), 24, 6.0)
+	shake = maxf(shake, 0.15)
+	for k in 3:
+		var e := Enemy.new()
+		e.setup(mobs[randi() % mobs.size()], stone.level, "mob", float(info.difficulty))
+		var a := randf() * TAU
+		e.home = stone.position + Vector3(cos(a), 0, sin(a)) * 3.5
+		e.position = e.home
+		e.camp = -1
+		e.state = 1
+		world.add_child(e)
+		enemies.append(e)
+		effect(e.position, Color("#ff5a3a"), 1.2)
 
 
 func update_respawns(dt: float) -> void:
@@ -614,10 +674,10 @@ func skill_ready(i: int) -> bool:
 	if info.get("safe", false):
 		Game.message.emit("Köyde savaşamazsın")
 		return false
-	if Game.mana < Game.SKILL_COST[i]:
+	if Game.mana < Game.skill_cost(i):
 		Game.message.emit("Ruh gücün yetersiz")
 		return false
-	Game.mana -= Game.SKILL_COST[i]
+	Game.mana -= Game.skill_cost(i)
 	return true
 
 
@@ -648,7 +708,7 @@ func skill_shadow_step() -> void:
 	face(dir)
 	attack_anim = 1.0
 	effect(player.position, Color("#9a6cff"), 1.6)
-	damage(target, Game.attack_power() * 2.6, Color("#c9a6ff"))
+	damage(target, Game.attack_power() * 2.6 * Game.skill_mult(0), Color("#c9a6ff"))
 
 
 func skill_storm() -> void:
@@ -666,13 +726,13 @@ func skill_storm() -> void:
 			slash(player.position, player.rotation.y + k * PI / 2, Color("#dfe6ee"))
 		for e in enemies.duplicate():
 			if flat(e.position, player.position) < 3.8:
-				damage(e, Game.attack_power() * 1.7)
+				damage(e, Game.attack_power() * 1.7 * Game.skill_mult(1))
 	else:
 		var center := target.position if target else player.position - player.basis.z * -5.0
 		effect(center, Color("#ffcf6a"), 4.0)
 		for e in enemies.duplicate():
 			if flat(e.position, center) < 4.2:
-				damage(e, Game.attack_power() * 1.5)
+				damage(e, Game.attack_power() * 1.5 * Game.skill_mult(1))
 
 
 func skill_poison() -> void:
@@ -687,8 +747,8 @@ func skill_poison() -> void:
 	for e in enemies:
 		if flat(e.position, player.position) < 5.8:
 			e.poison_t = 6.0
-			e.poison_dps = Game.attack_power() * 0.45
-			if e.state == 0:
+			e.poison_dps = Game.attack_power() * 0.45 * Game.skill_mult(2)
+			if e.state == 0 and not e.metin:
 				e.state = 1
 
 

@@ -29,7 +29,7 @@ void fragment() {
 	vec3 b = mix(texture(b_tex, uv * 0.9).rgb, texture(b_tex, uv2 * 1.1).rgb, 0.4);
 	vec3 col = mix(a, b, m) * tint;
 	vec3 nrm = mix(texture(a_nor, uv).rgb, texture(b_nor, uv * 0.9).rgb, m);
-	float d = abs(p.x + sin(p.y * 0.12) * 4.0) + (n(p * 0.7) - 0.5) * 1.4;
+	float d = abs(p.x + sin(p.y * 0.06) * 10.0) + (n(p * 0.7) - 0.5) * 1.4;
 	float path = path_on * (1.0 - smoothstep(1.5, 2.9, d));
 	col = mix(col, texture(p_tex, uv * 1.25).rgb, path);
 	nrm = mix(nrm, texture(p_nor, uv * 1.25).rgb, path);
@@ -111,12 +111,13 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		if path.contains("Cactus"):
 			s *= 1.4
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(p.x, 0, p.y))
-		if not by_path.has(path):
-			by_path[path] = []
-		by_path[path].append(xf)
+		var key := chunk_key(path, p)
+		if not by_path.has(key):
+			by_path[key] = []
+		by_path[key].append(xf)
 		circles.append(Vector3(p.x, p.y, 0.35 * s))
-	for path in by_path:
-		instances(root, path, by_path[path])
+	for key in by_path:
+		instances(root, key.get_slice("|", 0), by_path[key])
 	var rocks := ["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1", "Rock_Moss_2"]
 	var bushes := ["Bush_1", "Bush_2", "BushBerries_1", "Plant_1", "TreeStump_Moss"]
 	var grass := ["Grass", "Grass_2", "Grass_Short", "Flowers", "Grass_Short"]
@@ -146,13 +147,19 @@ static func scatter_set(root: Node3D, rng: RandomNumberGenerator, area: Rect2, a
 			continue
 		var path: String = NAT + names[rng.randi() % names.size()] + ".glb"
 		var s := rng.randf_range(smin, smax)
-		if not by_path.has(path):
-			by_path[path] = []
-		by_path[path].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(p.x, 0, p.y)))
+		var key := chunk_key(path, p)
+		if not by_path.has(key):
+			by_path[key] = []
+		by_path[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), Vector3(p.x, 0, p.y)))
 		if crad > 0.0:
 			circles.append(Vector3(p.x, p.y, crad * s))
-	for path in by_path:
-		instances(root, path, by_path[path], shadows)
+	for key in by_path:
+		instances(root, key.get_slice("|", 0), by_path[key], shadows)
+
+
+## Büyük haritada görünmeyen parçalar çizilmesin diye 40 m'lik bölgelere ayırır.
+static func chunk_key(path: String, p: Vector2) -> String:
+	return "%s|%d_%d" % [path, int(floor(p.x / 40.0)), int(floor(p.y / 40.0))]
 
 
 static func lights(root: Node3D, positions: Array, col: Color = Color("#ffab50"), energy: float = 1.6, reach: float = 7.0) -> void:
@@ -370,7 +377,7 @@ static func tr_upper(t: String) -> String:
 
 
 static func path_x(z: float) -> float:
-	return -sin(z * 0.12) * 4.0
+	return -sin(z * 0.06) * 10.0
 
 
 static func env_of(def: Dictionary, dark: bool = false) -> Dictionary:
@@ -384,6 +391,9 @@ static func dungeon_level(ri: int) -> int:
 	return int(REGIONS[ri].lv[0]) + 7 if ri == 0 else int(REGIONS[ri].lv[0]) + 6
 
 
+const HALF := 96.0
+
+
 static func build_field(root: Node3D, ri: int) -> Dictionary:
 	var def: Dictionary = REGIONS[ri]
 	var rng := RandomNumberGenerator.new()
@@ -393,43 +403,62 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 	var lo := int(def.lv[0])
 	var hi := int(def.lv[1])
 	var t: Array = def.tex
-	ground(root, Vector2(160, 160), Vector3.ZERO, t[0], t[1], t[2], Color(def.tex_tint), 1.0)
+	ground(root, Vector2(HALF * 2.8, HALF * 2.8), Vector3.ZERO, t[0], t[1], t[2], Color(def.tex_tint), 1.0)
+	var river_z := 20.0
 	if def.water != "":
 		var lava: bool = Color(def.water).r > 0.8
-		var bridge_x := path_x(6.0)
-		water(root, Vector3(120, 0.06, 3.2), Vector3(0, 0.03, 6), Color(def.water), lava)
-		Assets.prop(root, VIL + "Path_Straight.glb", Vector3(bridge_x, 0.1, 6), 0.0, 3.0)
-		Art.box(root, Vector3(3.4, 0.3, 4.6), Vector3(bridge_x, 0.2, 6), Color("#6b4a2e") if not lava else Color("#3a3434"))
-		for x in [-1.6, 1.6]:
-			Art.box(root, Vector3(0.15, 0.7, 4.6), Vector3(bridge_x + x, 0.55, 6), Color("#4a3322"))
-		rects.append(Rect2(-60, 4.4, 60 + bridge_x - 1.6, 3.2))
-		rects.append(Rect2(bridge_x + 1.6, 4.4, 60, 3.2))
+		var bridge_x := path_x(river_z)
+		water(root, Vector3(HALF * 2.6, 0.06, 4.0), Vector3(0, 0.03, river_z), Color(def.water), lava)
+		Art.box(root, Vector3(3.6, 0.3, 5.6), Vector3(bridge_x, 0.2, river_z), Color("#6b4a2e") if not lava else Color("#3a3434"))
+		for x in [-1.7, 1.7]:
+			Art.box(root, Vector3(0.15, 0.7, 5.6), Vector3(bridge_x + x, 0.55, river_z), Color("#4a3322"))
+		rects.append(Rect2(-HALF - 10, river_z - 2.0, HALF + 10 + bridge_x - 1.7, 4.0))
+		rects.append(Rect2(bridge_x + 1.7, river_z - 2.0, HALF + 10, 4.0))
+	# Kamplar: güneyde (köy tarafı) düşük, kuzeyde yüksek seviye
 	var camps: Array = []
 	var mobs: Array = def.mobs
-	for i in 10:
-		var f := i / 9.0
-		var z := 38.0 - i * 8.2
+	var fire_lights: Array = []
+	for i in 20:
+		var f := i / 19.0
+		var z := HALF - 10.0 - i * 9.0
 		var side := -1.0 if i % 2 == 1 else 1.0
-		var pos := Vector3(path_x(z) + side * rng.randf_range(8.0, 12.0), 0, z)
-		var a := lo + int(f * (hi - lo) * 0.9)
+		var pos := Vector3(path_x(z) + side * rng.randf_range(11.0, 30.0), 0, z + rng.randf_range(-3, 3))
+		if absf(pos.z - river_z) < 6.0:
+			pos.z += 8.0
+		var a := lo + int(f * (hi - lo) * 0.92)
 		var b := mini(hi, a + 1)
 		var mob: Array = mobs[mini(int(f * mobs.size()), mobs.size() - 1)]
-		if i == 9:
-			mob = mobs[0]
+		if i >= 18:
+			mob = mobs[i % mobs.size()]
 			a = hi - 1
 			b = hi
 		camps.append({"pos": pos, "mob": mob, "lv": [a, b], "n": 3 if mob[1] in ["bull", "knight"] else 4})
 		Assets.prop(root, VIL + "Bonfire_Lit.glb", pos, 0.0, 2.6)
+		if i % 2 == 0:
+			fire_lights.append(pos)
+	for p in fire_lights:
 		var l := OmniLight3D.new()
-		l.position = pos + Vector3(0, 1.2, 0)
+		l.position = p + Vector3(0, 1.2, 0)
 		l.light_color = Color("#ff8a3a")
 		l.light_energy = 1.4
 		l.omni_range = 6.0
 		root.add_child(l)
-	Art.label(root, "Ötüken", Vector3(path_x(46), 3.2, 46), 46)
+	# Metin taşları: haritanın belirli yerlerinde
+	var metin_spots := [[0.1, -1], [0.28, 1], [0.45, -1], [0.62, 1], [0.8, -1], [0.95, 1]]
+	for ms in metin_spots:
+		var f: float = ms[0]
+		var z := HALF - 14.0 - f * (HALF * 2.0 - 30.0)
+		var pos := Vector3(path_x(z) + float(ms[1]) * rng.randf_range(34.0, 48.0), 0, z)
+		pos.x = clampf(pos.x, -HALF + 6, HALF - 6)
+		var lv := lo + int(f * (hi - lo))
+		camps.append({"pos": pos, "mob": ["Metin Taşı", "metin", "", 1.0], "lv": [lv, lv], "n": 1, "metin": true})
+		circles.append(Vector3(pos.x, pos.z, 1.4))
+	# Güney çıkışı (köy) ve kuzeyde zindan
+	var south := HALF - 2.0
+	Art.label(root, "Ötüken", Vector3(path_x(south), 3.2, south), 46)
 	for x in [-2.4, 2.4]:
-		Art.box(root, Vector3(0.7, 3.0, 0.7), Vector3(path_x(46) + x, 1.5, 46), Color("#6d665d"))
-	var cave := Vector3(path_x(-46), 0, -46)
+		Art.box(root, Vector3(0.7, 3.0, 0.7), Vector3(path_x(south) + x, 1.5, south), Color("#6d665d"))
+	var cave := Vector3(path_x(-HALF + 2), 0, -HALF + 2)
 	var stone := Color(def.g1).darkened(0.2).lerp(Color("#55524e"), 0.6)
 	for i in 9:
 		var ang := PI * i / 8.0
@@ -442,22 +471,22 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 	circles.append(Vector3(cave.x + 3.6, cave.z, 1.5))
 	lights(root, [cave + Vector3(-2.6, 0, 1.5), cave + Vector3(2.6, 0, 1.5)], Color("#ff6a3a"), 2.0, 8.0)
 	var avoid := func(p: Vector2) -> bool:
-		if absf(p.x - path_x(p.y)) < 3.6: return true
-		if absf(p.y - 6.0) < 2.4 and def.water != "": return true
+		if absf(p.x - path_x(p.y)) < 4.0: return true
+		if absf(p.y - river_z) < 3.0 and def.water != "": return true
 		for c in camps:
-			if Vector2(c.pos.x, c.pos.z).distance_to(p) < 6.0: return true
+			if Vector2(c.pos.x, c.pos.z).distance_to(p) < 6.5: return true
 		if p.distance_to(Vector2(cave.x, cave.z)) < 7.0: return true
 		return false
-	scatter(root, rng, Rect2(-62, -62, 124, 124), 360, avoid, circles, def.trees, def.style)
+	scatter(root, rng, Rect2(-HALF - 14, -HALF - 14, HALF * 2 + 28, HALF * 2 + 28), 1100, avoid, circles, def.trees, def.style)
 	return {
 		"title": "%s  •  Sv %d-%d" % [tr_upper(def.name), lo, hi],
-		"bounds": Rect2(-48, -47, 96, 94),
+		"bounds": Rect2(-HALF, -HALF + 1, HALF * 2, HALF * 2 - 2),
 		"circles": circles,
 		"rects": rects,
-		"spawn": Vector3(path_x(42), 0, 42),
-		"spawns": {"town": Vector3(path_x(42), 0, 42), "dungeon": Vector3(cave.x, 0, -42.5)},
+		"spawn": Vector3(path_x(HALF - 5), 0, HALF - 5),
+		"spawns": {"town": Vector3(path_x(HALF - 5), 0, HALF - 5), "dungeon": Vector3(cave.x, 0, cave.z + 3.5)},
 		"npcs": [
-			{"name": "Ötüken", "pos": Vector3(path_x(46), 0, 45), "act": "to_town"},
+			{"name": "Ötüken", "pos": Vector3(path_x(south), 0, south - 1), "act": "to_town"},
 			{"name": def.dungeon, "pos": cave + Vector3(0, 0, 2.0), "act": "to_dungeon"},
 		],
 		"camps": camps,

@@ -30,7 +30,7 @@ func run() -> void:
 	await process_frame
 	var g = root.get_node("Game")
 	print("DBG ", g.get_instance_id(), " ", g.level, " ", g.gold)
-	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
+	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.parts = 0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1]; g.books = [0, 0, 0]; g.skill_points = 0; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
 	await wait(0.5)
@@ -62,6 +62,34 @@ func run() -> void:
 	await wait(1.5)
 	check(m.region == "field" and m.enemies.size() > 20, "ormana geçti, canavar: %d" % m.enemies.size())
 	await shot("3_orman")
+	var stones = m.enemies.filter(func(x): return x.metin)
+	check(stones.size() == 6, "haritada 6 metin taşı var")
+	g.level = 30
+	var st = stones[0]
+	m.player.position = st.position + Vector3(2.5, 0, 0)
+	await wait(0.3)
+	var before = m.enemies.size()
+	m.damage(st, st.max_hp * 0.3)
+	await wait(0.3)
+	check(m.enemies.size() >= before + 3, "metin taşı vurulunca canavar çağırdı (%d -> %d)" % [before, m.enemies.size()])
+	await shot("3b_metin")
+	var books0 = g.books[0] + g.books[1] + g.books[2]
+	m.damage(st, st.max_hp)
+	await wait(0.4)
+	m.player.position = st.position
+	await wait(0.6)
+	check(g.books[0] + g.books[1] + g.books[2] > books0, "metin taşı kitap düşürdü: %s" % str(g.books))
+	g.skill_points = 20
+	for k in 16: g.add_skill_point(0)
+	check(g.skill_label(0) == "M1", "16 puanla Master: " + g.skill_label(0))
+	g.books[0] = 6
+	for k in 6: g.read_book(0)
+	check(g.books[0] == 0 and g.skill_lv[0] >= 17, "kitap okundu, seviye " + g.skill_label(0))
+	m.hud.open_skills()
+	await wait(0.2)
+	await shot("3c_beceri")
+	m.hud.close_menu()
+	g.level = 4
 	g.level = 4
 	g.hp = g.max_hp()
 	var e = m.enemies[0]
@@ -111,6 +139,8 @@ func run() -> void:
 	check(g.parts > parts0 and g.scrolls >= 2, "boss parça ve kağıt düşürdü: parça %d kağıt %d" % [g.parts, g.scrolls])
 	g.inventory.append(g.make_item(5))
 	m.hud.open_bag()
+	m.hud.sel = {"inv": g.inventory.size() - 1}
+	m.hud.fill_bag()
 	await wait(0.2)
 	await shot("7_canta")
 	g.enchant("2")

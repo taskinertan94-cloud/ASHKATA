@@ -42,6 +42,8 @@ var death_label: Label
 var player_ref: Node3D
 var map_info: Dictionary = {}
 var tex := {}
+var sel := {}
+var skill_btn: Button
 var current_menu := ""
 
 
@@ -52,7 +54,7 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = make_theme()
 	add_child(root)
-	for n in ["orb_red", "orb_blue", "orb_empty", "frame_orb", "frame_skill", "icon_attack", "icon_shadow", "icon_storm", "icon_rain", "icon_poison", "icon_potion", "icon_talk"]:
+	for n in ["item_0", "item_1", "item_2", "item_3", "item_4", "item_5", "item_6", "item_potion", "item_part", "item_scroll", "item_book", "item_soul", "orb_red", "orb_blue", "orb_empty", "frame_orb", "frame_skill", "icon_attack", "icon_shadow", "icon_storm", "icon_rain", "icon_poison", "icon_potion", "icon_talk"]:
 		var path := "res://assets/ui/%s.png" % n
 		tex[n] = load(path) if ResourceLoader.exists(path) else null
 	var vignette := ColorRect.new()
@@ -122,13 +124,17 @@ func _ready() -> void:
 	right.offset_bottom = 52
 	right.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(right)
+	skill_btn = Button.new()
+	skill_btn.custom_minimum_size = Vector2(92, 44)
+	skill_btn.pressed.connect(open_skills)
+	right.add_child(skill_btn)
 	weapon_btn = Button.new()
-	weapon_btn.custom_minimum_size = Vector2(110, 44)
+	weapon_btn.custom_minimum_size = Vector2(80, 44)
 	weapon_btn.pressed.connect(func(): action.emit("weapon"))
 	right.add_child(weapon_btn)
 	var bag := Button.new()
 	bag.text = "Çanta"
-	bag.custom_minimum_size = Vector2(100, 44)
+	bag.custom_minimum_size = Vector2(80, 44)
 	bag.pressed.connect(open_bag)
 	right.add_child(bag)
 	death_label = Label.new()
@@ -198,7 +204,9 @@ func refresh() -> void:
 	xp_bar.max_value = Game.xp_needed()
 	xp_bar.value = Game.xp
 	res_label.text = "Altın %d  •  İksir %d  •  Parça %d  •  Kağıt %d" % [Game.gold, Game.potions, Game.parts, Game.scrolls]
-	weapon_btn.text = "Silah: " + ("Hançer" if Game.weapon == 0 else "Yay")
+	weapon_btn.text = "Hançer" if Game.weapon == 0 else "Yay"
+	skill_btn.text = "Beceri" + (" (%d)" % Game.skill_points if Game.skill_points > 0 else "")
+	skill_btn.add_theme_color_override("font_color", Color("#ffe08a") if Game.skill_points > 0 else INK)
 	skill_names[1] = "Bıçak\nFırtınası" if Game.weapon == 0 else "Ok\nYağmuru"
 	quest_label.text = "Görev: " + Game.quest_text()
 	if menu_open and current_menu != "":
@@ -362,7 +370,7 @@ func _draw_overlay() -> void:
 		var size := 12
 		if id.begins_with("skill"):
 			var i := int(id.substr(5))
-			var lack: bool = Game.mana < Game.SKILL_COST[i]
+			var lack: bool = Game.mana < Game.skill_cost(i)
 			if cooldowns[i] > 0.0 or lack:
 				overlay.draw_circle(c, r * 0.86, Color(0, 0, 0, 0.6))
 			if cooldowns[i] > 0.0:
@@ -527,37 +535,169 @@ func row_btn(r: Control, t: String, fn: Callable, enabled: bool = true) -> Butto
 
 
 func open_bag() -> void:
-	open_menu("Çanta", "fill_bag")
+	sel = {}
+	open_menu("Envanter", "fill_bag")
 	fill_bag()
+
+
+func slot_cell(icon: String, border: Color, count: int, on_press: Callable, selected: bool = false, empty: bool = false) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(54, 54)
+	b.focus_mode = Control.FOCUS_NONE
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.1, 0.08, 0.1, 0.95) if not selected else Color(0.3, 0.22, 0.12, 0.95)
+	st.border_color = border if not selected else Color("#ffe08a")
+	st.set_border_width_all(2 if not selected else 3)
+	st.set_corner_radius_all(4)
+	for k in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(k, st)
+	b.pressed.connect(on_press)
+	var t: Texture2D = tex.get(icon)
+	if t and not empty:
+		var tr := TextureRect.new()
+		tr.texture = t
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tr.offset_left = 5
+		tr.offset_top = 5
+		tr.offset_right = -5
+		tr.offset_bottom = -5
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(tr)
+	elif t:
+		var ghost := TextureRect.new()
+		ghost.texture = t
+		ghost.modulate = Color(1, 1, 1, 0.18)
+		ghost.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ghost.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ghost.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ghost.offset_left = 10
+		ghost.offset_top = 10
+		ghost.offset_right = -10
+		ghost.offset_bottom = -10
+		ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ghost)
+	if count > 1:
+		var l := Label.new()
+		l.text = str(count)
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_constant_override("outline_size", 4)
+		l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		l.offset_left = -30
+		l.offset_top = -20
+		l.offset_right = -4
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(l)
+	return b
+
+
+func stacks() -> Array:
+	var out: Array = []
+	if Game.potions > 0: out.append(["potion", "item_potion", Game.potions, "Kırmızı İksir", "Canının %45'ini doldurur."])
+	if Game.parts > 0: out.append(["part", "item_part", Game.parts, "Yükseltme Parçası", "Demircide eşya basmak için."])
+	if Game.scrolls > 0: out.append(["scroll", "item_scroll", Game.scrolls, "Efsun Kağıdı", "Silaha efsun ekler ya da değiştirir."])
+	for i in 3:
+		if Game.books[i] > 0:
+			out.append(["book%d" % i, "item_book", Game.books[i], "Beceri Kitabı: " + Game.SKILL_NAMES[i], "Master olan skilli bir kademe yükseltir. Yanabilir!"])
+	if Game.soul_stones > 0: out.append(["soul", "item_soul", Game.soul_stones, "Ruh Taşı", "M10 skilli Büyük Usta (G) yapar."])
+	return out
 
 
 func fill_bag() -> void:
 	for c in panel_box.get_children():
 		c.queue_free()
-	text("Saldırı %d   •   Can %d   •   Kritik %%%d   •   Kalıcı saldırı +%%%d" % [int(Game.attack_power()), int(Game.max_hp()), int(Game.crit_chance()), Game.perm_atk], GOLD)
-	text("Kuşanılanlar", GOLD, 18)
-	for slot in Game.SLOTS.size():
+	text("Saldırı %d   •   Can %d   •   Ruh %d   •   Kritik %%%d   •   Altın %d" % [int(Game.attack_power()), int(Game.max_hp()), int(Game.max_mana()), int(Game.crit_chance()), Game.gold], GOLD, 15)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	panel_box.add_child(body)
+	var left := VBoxContainer.new()
+	body.add_child(left)
+	var lt := Label.new()
+	lt.text = "Kuşanılanlar"
+	lt.add_theme_color_override("font_color", GOLD)
+	left.add_child(lt)
+	var eq := GridContainer.new()
+	eq.columns = 3
+	left.add_child(eq)
+	for slot in [0, 6, 5, 2, 1, 3, -1, 4, -1]:
+		if slot < 0:
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(54, 54)
+			eq.add_child(gap)
+			continue
 		var key := str(slot)
-		var r := row()
-		if Game.equipped.has(key):
-			var it: Dictionary = Game.equipped[key]
-			var note := "" if Game.is_active(slot) else "  (kullanılmıyor)"
-			row_text(r, "%s%s\n%s" % [Game.item_name(it), note, Game.item_desc(it)])
-			if slot == 2 or slot == 3:
-				var label := "Efsun ekle" if it.bonus.size() < 5 else "Efsunları değiştir"
-				row_btn(r, "%s (1 kağıt)" % label, func(): Game.enchant(key), Game.scrolls > 0)
-		else:
-			row_text(r, "%s: boş" % Game.SLOTS[slot], Color("#9a9080"))
-	text("Envanter %d/40" % Game.inventory.size(), GOLD, 18)
-	if Game.inventory.is_empty():
-		text("Boş. Canavarlardan nadiren eşya düşer.", Color("#9a9080"))
+		var it: Dictionary = Game.equipped.get(key, {})
+		var has := not it.is_empty()
+		var border := Game.rarity_color(it) if has else Color("#4a4048")
+		var picked: bool = sel.get("eq", "") == key
+		eq.add_child(slot_cell("item_%d" % slot, border, 0, func(): sel = {"eq": key}; fill_bag(), picked, not has))
+	var right := VBoxContainer.new()
+	body.add_child(right)
+	var rt := Label.new()
+	rt.text = "Çanta  %d/%d" % [Game.inventory.size(), Game.INV_SIZE]
+	rt.add_theme_color_override("font_color", GOLD)
+	right.add_child(rt)
+	var grid := GridContainer.new()
+	grid.columns = 9
+	right.add_child(grid)
+	var cells := 0
+	for st in stacks():
+		var id: String = st[0]
+		grid.add_child(slot_cell(st[1], Color("#8a7a5a"), int(st[2]), func(): sel = {"stack": id}; fill_bag(), sel.get("stack", "") == id))
+		cells += 1
 	for i in Game.inventory.size():
 		var it: Dictionary = Game.inventory[i]
-		var r := row()
+		grid.add_child(slot_cell("item_%d" % int(it.slot), Game.rarity_color(it), 0, func(): sel = {"inv": i}; fill_bag(), sel.get("inv", -1) == i))
+		cells += 1
+	while cells < 54:
+		grid.add_child(slot_cell("", Color("#3a3238"), 0, func(): pass, false, true))
+		cells += 1
+	# Seçili eşyanın ayrıntısı
+	var info_box := PanelContainer.new()
+	panel_box.add_child(info_box)
+	var col := VBoxContainer.new()
+	info_box.add_child(col)
+	var title := Label.new()
+	var desc := Label.new()
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 8)
+	col.add_child(title)
+	col.add_child(desc)
+	col.add_child(acts)
+	if sel.has("inv") and int(sel.inv) < Game.inventory.size():
+		var i: int = sel.inv
+		var it: Dictionary = Game.inventory[i]
+		title.text = Game.item_name(it)
+		title.add_theme_color_override("font_color", Game.rarity_color(it))
 		var ok := int(it.lv) <= Game.level
-		row_text(r, "%s\n%s" % [Game.item_name(it), Game.item_desc(it)], INK if ok else Color("#c07a6a"))
-		row_btn(r, "Kuşan", func(): Game.equip(i), ok)
-		row_btn(r, "Sat %d" % Game.sell_price(it), func(): Game.sell(i))
+		desc.text = Game.item_desc(it) + ("" if ok else "\nGereken seviye: %d" % int(it.lv))
+		row_btn(acts, "Kuşan", func(): Game.equip(i); sel = {}, ok)
+		row_btn(acts, "Sat (%d altın)" % Game.sell_price(it), func(): Game.sell(i); sel = {})
+	elif sel.has("eq") and Game.equipped.has(sel.eq):
+		var key: String = sel.eq
+		var it: Dictionary = Game.equipped[key]
+		title.text = Game.item_name(it) + ("" if Game.is_active(int(it.slot)) else "  (şu an kullanılmıyor)")
+		title.add_theme_color_override("font_color", Game.rarity_color(it))
+		desc.text = Game.item_desc(it)
+		if key == "2" or key == "3":
+			var label := "Efsun ekle" if it.bonus.size() < 5 else "Efsunları değiştir"
+			row_btn(acts, "%s (kağıt: %d)" % [label, Game.scrolls], func(): Game.enchant(key), Game.scrolls > 0)
+	elif sel.has("stack"):
+		var id: String = sel.stack
+		for st in stacks():
+			if st[0] == id:
+				title.text = st[3]
+				desc.text = st[4]
+		if id.begins_with("book") or id == "soul":
+			row_btn(acts, "Beceri penceresinde oku", open_skills)
+		elif id == "potion":
+			row_btn(acts, "İç", func(): action.emit("potion"); fill_bag(), Game.hp < Game.max_hp())
+	else:
+		title.text = "Bir eşyaya dokun"
+		desc.text = "Kenarlık rengi nadirliği gösterir: beyaz sıradan, mavi büyülü, sarı nadir, turuncu efsanevi."
 
 
 func open_smith() -> void:
@@ -694,3 +834,38 @@ func fill_map() -> void:
 func travel(i: int) -> void:
 	close_menu()
 	action.emit("travel:%d" % i)
+
+
+func open_skills() -> void:
+	open_menu("Beceriler", "fill_skills")
+	fill_skills()
+
+
+func fill_skills() -> void:
+	for c in panel_box.get_children():
+		c.queue_free()
+	text("Beceri puanı: %d   •   Beceri Kitabı: %d / %d / %d   •   Ruh Taşı: %d" % [Game.skill_points, Game.books[0], Game.books[1], Game.books[2], Game.soul_stones], GOLD, 16)
+	text("Her seviyede 1 puan. 17'de Master (M1) olur; sonra kitaplarla M10'a, Ruh Taşıyla G10'a kadar çıkar. Kitap ve taş yanabilir!", Color("#b8ac98"), 13)
+	var icons := ["icon_shadow", "icon_storm", "icon_poison"]
+	for i in 3:
+		var r := HBoxContainer.new()
+		r.add_theme_constant_override("separation", 10)
+		panel_box.add_child(r)
+		var ic := TextureRect.new()
+		ic.texture = tex.get(icons[i])
+		ic.custom_minimum_size = Vector2(60, 60)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r.add_child(ic)
+		var lv: int = Game.skill_lv[i]
+		var grade := "Normal" if lv < Game.MASTER_LV else ("Master" if lv <= Game.BOOK_MAX else "Büyük Usta")
+		var col := INK if lv < Game.MASTER_LV else (Color("#6aa8ff") if lv <= Game.BOOK_MAX else Color("#ff8a2a"))
+		row_text(r, "%s   [%s]  %s\n%s  •  Güç %%%d  •  Ruh %d" % [Game.SKILL_NAMES[i], Game.skill_label(i), grade, Game.SKILL_DESC[i], int(Game.skill_mult(i) * 100), int(Game.skill_cost(i))], col)
+		if lv < Game.MASTER_LV:
+			row_btn(r, "+1 Puan", func(): Game.add_skill_point(i), Game.skill_points > 0)
+		elif lv < Game.BOOK_MAX:
+			row_btn(r, "Kitap oku (%d) %%%d" % [Game.books[i], Game.book_chance(i)], func(): Game.read_book(i), Game.books[i] > 0)
+		elif lv < Game.GRAND_MAX:
+			row_btn(r, "Ruh Taşı (%d) %%%d" % [Game.soul_stones, Game.soul_chance(i)], func(): Game.read_soul(i), Game.soul_stones > 0)
+		else:
+			row_btn(r, "En üst seviye", func(): pass, false)
