@@ -179,6 +179,10 @@ func run() -> void:
 	m._on_action("weapon")
 	g.level = 8
 	g.hp = g.max_hp()
+	if m.dead:
+		await wait(5.6)
+	m.invuln = 99.0
+	g.hp = g.max_hp()
 	print("DBG3 region=", m.region, " dead=", m.dead, " busy=", m.busy)
 	m.player.position = m.info.spawns["dungeon"] + Vector3(0, 0, 1)
 	await wait(0.3)
