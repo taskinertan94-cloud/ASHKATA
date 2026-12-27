@@ -108,7 +108,8 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		if avoid.call(p):
 			continue
 		placed += 1
-		var path: String = NAT + trees[rng.randi() % trees.size()] + ".glb"
+		var tn: String = trees[rng.randi() % trees.size()]
+		var path: String = tn if tn.begins_with("proc:") else NAT + tn + ".glb"
 		var s := rng.randf_range(1.5, 2.3)
 		if path.contains("Cactus"):
 			s *= 1.4
@@ -120,27 +121,27 @@ static func scatter(root: Node3D, rng: RandomNumberGenerator, area: Rect2, count
 		circles.append(Vector3(p.x, p.y, 0.35 * s))
 	for key in by_path:
 		instances(root, key.get_slice("|", 0), by_path[key])
-	var rocks := ["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1", "Rock_Moss_2"]
+	var rocks := ["proc:rock_0", "proc:rock_1", "proc:rock_2", "proc:rockm_3", "proc:rockm_4", "proc:rockm_5"]
 	# Sık, koyu orman altı: eğrelti benzeri bitkiler, az çiçek
-	var bushes := ["Bush_1", "Bush_2", "Plant_1", "Plant_2", "Plant_1", "TreeStump_Moss"]
+	var bushes := ["Bush_1", "Bush_2", "Plant_1", "Plant_2", "Plant_1", "proc:stump_0"]
 	var grass := ["Grass", "Grass_2", "Grass_Short", "Grass", "Plant_1", "Grass_2", "Flowers"]
 	var under := 1.3
 	match style:
 		"snow":
-			rocks = ["Rock_Snow_1", "Rock_Snow_2"]
-			bushes = ["Bush_Snow_1", "TreeStump"]
+			rocks = ["proc:rocks_0", "proc:rocks_1", "proc:rocks_2"]
+			bushes = ["Bush_Snow_1", "proc:stump_1"]
 			grass = []
 		"cactus":
-			rocks = ["Rock_1", "Rock_2", "Rock_3"]
+			rocks = ["proc:rock_6", "proc:rock_7", "proc:rock_8"]
 			bushes = ["Cactus_1", "Plant_2"]
 			grass = ["Grass_Short"]
 		"dead":
-			bushes = ["TreeStump", "TreeStump_Moss", "Plant_1"]
+			bushes = ["proc:stump_1", "proc:stump_0", "Plant_1"]
 			grass = ["Grass_Short", "Grass_2"]
 			under = 0.6
 	if style == "snow" or style == "cactus":
 		under = 0.6
-	scatter_set(root, rng, area, avoid, rocks, int(base_count * 0.5), 1.4, 3.2, circles, 0.3)
+	scatter_set(root, rng, area, avoid, rocks, int(base_count * 0.5), 0.7, 1.9, circles, 0.6)
 	scatter_set(root, rng, area, avoid, bushes, int(count * under), 1.0, 2.2, [], 0.0)
 	if not grass.is_empty():
 		scatter_set(root, rng, area, avoid, grass, int(base_count * 5 * float(Game.GRASS_F[Game.gfx])), 0.7, 1.3, [], 0.0, false)
@@ -152,7 +153,8 @@ static func scatter_set(root: Node3D, rng: RandomNumberGenerator, area: Rect2, a
 		var p := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
 		if avoid.call(p):
 			continue
-		var path: String = NAT + names[rng.randi() % names.size()] + ".glb"
+		var nm: String = names[rng.randi() % names.size()]
+		var path: String = nm if nm.begins_with("proc:") else NAT + nm + ".glb"
 		var s := rng.randf_range(smin, smax)
 		var key := chunk_key(path, p)
 		if not by_path.has(key):
@@ -349,11 +351,11 @@ const REGIONS := [
 	{"name": "Kara Bataklık", "lv": [20, 30], "g1": "#1f2a1c", "g2": "#2e3a22", "grass": "#3a4a2a", "water": "#2d4a2a", "style": "dead",
 		"env": ["#4a5a4a", "#8a9a80", 0.45, "#c8d8a8", 0.8], "dungeon": "Albastı İni",
 		"mobs": [["Batak Kurbağası", "frog", "#8aa870", 1.2], ["Zehirli Örümcek", "spider", "", 1.0], ["Batak Yılanı", "snake", "#90b070", 1.2]],
-		"elite": ["Kara Örümcek", "spider", "#605870", 1.4], "boss": ["Albastı", "mage", "#80b070", 2.4], "tex": ["mud", "forest", "mud"], "tex_tint": "#ffffff", "trees": ["Willow_Dead_1", "Willow_Dead_2", "CommonTree_Dead_1", "CommonTree_Dead_2", "Willow_1"]},
+		"elite": ["Kara Örümcek", "spider", "#605870", 1.4], "boss": ["Albastı", "mage", "#80b070", 2.4], "tex": ["mud", "forest", "mud"], "tex_tint": "#ffffff", "trees": ["proc:dtree_0", "proc:dtree_1", "proc:dtree_2", "proc:dtree_3", "Willow_1"]},
 	{"name": "Kızıl Kanyon", "lv": [30, 40], "g1": "#6e4430", "g2": "#86573a", "grass": "#a8783a", "water": "", "style": "cactus",
 		"env": ["#d8a878", "#e8c8a0", 0.55, "#ffd8a0", 1.3], "dungeon": "Kızıl Mağara",
 		"mobs": [["Kum Örümceği", "spider", "#e0a070", 1.0], ["Kum Haydudu", "rogue", "#e0c090", 1.0], ["Çöl Sıçanı", "rat", "#e0b080", 1.4]],
-		"elite": ["Kum Bekçisi", "knight", "#e0c090", 1.2], "boss": ["Kızıl Dev", "barbarian", "#e07050", 2.6], "tex": ["sand", "rock", "sand"], "tex_tint": "#ffffff", "trees": ["Cactus_1", "Cactus_2", "Cactus_3", "CactusFlowers_2", "CommonTree_Dead_3"]},
+		"elite": ["Kum Bekçisi", "knight", "#e0c090", 1.2], "boss": ["Kızıl Dev", "barbarian", "#e07050", 2.6], "tex": ["sand", "rock", "sand"], "tex_tint": "#ffffff", "trees": ["Cactus_1", "Cactus_2", "Cactus_3", "CactusFlowers_2", "proc:dtree_4"]},
 	{"name": "Buzul Dağları", "lv": [40, 50], "g1": "#8e9ca6", "g2": "#b4c0c8", "grass": "#c8d4dc", "water": "#9fc4d8", "style": "snow",
 		"env": ["#b8d0e0", "#a8b8c8", 0.38, "#e8eef8", 0.75], "dungeon": "Buz Mağarası",
 		"mobs": [["Kar Kurdu", "wolf", "#f0f4ff", 1.1], ["Buz Geyiği", "stag", "#d8e8ff", 1.1], ["Buz Barbarı", "barbarian", "#c8d8f0", 1.0]],
@@ -361,11 +363,11 @@ const REGIONS := [
 	{"name": "Ölüler Vadisi", "lv": [50, 60], "g1": "#3a3a3a", "g2": "#4c4844", "grass": "#5a5a50", "water": "#3a4a5a", "style": "dead",
 		"env": ["#4a4a58", "#8a8a9a", 0.45, "#b8b8d0", 0.8], "dungeon": "Kemik Mezarlığı",
 		"mobs": [["İskelet", "skeleton_minion", "", 1.0], ["İskelet Okçu", "skeleton_rogue", "", 1.0], ["İskelet Büyücü", "skeleton_mage", "", 1.0]],
-		"elite": ["İskelet Savaşçı", "skeleton_warrior", "", 1.2], "boss": ["Kemik Han", "skeleton_warrior", "#e8d8b0", 2.5], "tex": ["ash", "dirt", "rock"], "tex_tint": "#c0c0c8", "trees": ["CommonTree_Dead_1", "CommonTree_Dead_2", "CommonTree_Dead_3", "BirchTree_Dead_1", "BirchTree_Dead_2"]},
+		"elite": ["İskelet Savaşçı", "skeleton_warrior", "", 1.2], "boss": ["Kemik Han", "skeleton_warrior", "#e8d8b0", 2.5], "tex": ["ash", "dirt", "rock"], "tex_tint": "#c0c0c8", "trees": ["proc:dtree_2", "proc:dtree_3", "proc:dtree_4", "proc:dtree_5", "proc:dtree_0"]},
 	{"name": "Yanardağ Eteği", "lv": [60, 70], "g1": "#2a1e1a", "g2": "#3c2820", "grass": "#4a2a1a", "water": "#ff5a1a", "style": "dead",
 		"env": ["#3a2020", "#a87060", 0.5, "#ffb080", 1.0], "dungeon": "Kor Ocağı",
 		"mobs": [["Kor Kurt", "wolf", "#ff8060", 1.1], ["Ateş Cini", "mage", "#ff7040", 1.0], ["Lav Arısı", "wasp", "#ff8040", 1.2]],
-		"elite": ["Alev Barbarı", "barbarian", "#ff6040", 1.2], "boss": ["Kor Boğası", "bull", "#c03020", 2.6], "tex": ["ash", "rock", "ash"], "tex_tint": "#8a7c72", "trees": ["CommonTree_Dead_2", "BirchTree_Dead_3", "Willow_Dead_1"]},
+		"elite": ["Alev Barbarı", "barbarian", "#ff6040", 1.2], "boss": ["Kor Boğası", "bull", "#c03020", 2.6], "tex": ["ash", "rock", "ash"], "tex_tint": "#8a7c72", "trees": ["proc:dtree_3", "proc:dtree_1", "proc:dtree_0"]},
 	{"name": "Gök Tapınağı", "lv": [70, 80], "g1": "#a8a498", "g2": "#c8c4b8", "grass": "#8a9a7a", "water": "#4fa3e0", "style": "pillar",
 		"env": ["#a8c8e8", "#e0e8f0", 0.6, "#ffffff", 1.2], "dungeon": "Gök Sarayı",
 		"mobs": [["Tapınak Muhafızı", "knight", "#f0f0ff", 1.0], ["Gök Kurdu", "wolf", "#90b0ff", 1.1], ["Kutsal Büyücü", "mage", "#f0f0ff", 1.0]],
@@ -373,11 +375,11 @@ const REGIONS := [
 	{"name": "Gölge Ormanı", "lv": [80, 90], "g1": "#221a2e", "g2": "#33264a", "grass": "#3a2a50", "water": "#2a1a4a", "style": "shadow",
 		"env": ["#2a2040", "#7a6a9a", 0.45, "#c8a8ff", 0.8], "dungeon": "Gölge Sarayı",
 		"mobs": [["Gölge Kurt", "wolf", "#8060c0", 1.1], ["Gölge Suikastçı", "rogue", "#7050a8", 1.0], ["Gölge Örümceği", "spider", "#8060c0", 1.2]],
-		"elite": ["Gölge Avcısı", "skeleton_rogue", "#9070d0", 1.2], "boss": ["Gölge Hanı", "mage", "#7040c0", 2.6], "tex": ["forest", "mud", "mud"], "tex_tint": "#9080c0", "trees": ["PineTree_1", "PineTree_2", "PineTree_3", "Willow_Dead_2"]},
+		"elite": ["Gölge Avcısı", "skeleton_rogue", "#9070d0", 1.2], "boss": ["Gölge Hanı", "mage", "#7040c0", 2.6], "tex": ["forest", "mud", "mud"], "tex_tint": "#9080c0", "trees": ["PineTree_1", "PineTree_2", "PineTree_3", "proc:dtree_1"]},
 	{"name": "Erlik'in Kapısı", "lv": [90, 99], "g1": "#1a0f0f", "g2": "#2e1414", "grass": "#3a1a14", "water": "#ff4a10", "style": "dead",
 		"env": ["#1a0a0a", "#8a5050", 0.45, "#ff8a6a", 0.9], "dungeon": "Erlik'in Tahtı",
 		"mobs": [["Cehennem Kurdu", "wolf", "#a03030", 1.2], ["İblis", "barbarian", "#c04040", 1.1], ["Erlik Muhafızı", "skeleton_warrior", "#d06050", 1.2]],
-		"elite": ["Kara İblis", "knight", "#502020", 1.3], "boss": ["Erlik", "skeleton_warrior", "#ff4030", 3.0], "tex": ["ash", "sand", "ash"], "tex_tint": "#d08070", "trees": ["CommonTree_Dead_1", "BirchTree_Dead_1", "Willow_Dead_2"]},
+		"elite": ["Kara İblis", "knight", "#502020", 1.3], "boss": ["Erlik", "skeleton_warrior", "#ff4030", 3.0], "tex": ["ash", "sand", "ash"], "tex_tint": "#d08070", "trees": ["proc:dtree_2", "proc:dtree_5", "proc:dtree_1"]},
 ]
 
 
@@ -484,6 +486,20 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 		var lv := mini(99, lo + 4 + int(f * (hi - lo + 2)))
 		camps.append({"pos": pos, "mob": ["Metin Taşı", "metin", "", 1.0], "lv": [lv, lv], "n": 1, "metin": true})
 		circles.append(Vector3(pos.x, pos.z, 1.4))
+	# Yol kenarında eski Türk balbalları
+	for i in 8:
+		var bz := HALF - 20.0 - i * (HALF * 2.0 - 40.0) / 7.0
+		var side := 5.5 if i % 2 == 0 else -5.5
+		var bp := Vector3(path_x(bz) + side, 0, bz)
+		var bpart: Array = Assets.parts("proc:balbal_%d" % (i % 3))
+		if not bpart.is_empty():
+			var bm := MeshInstance3D.new()
+			bm.mesh = bpart[0][0]
+			bm.position = bp
+			bm.rotation.y = -PI / 2.0 if side > 0 else PI / 2.0
+			bm.scale = Vector3.ONE * 1.15
+			root.add_child(bm)
+			circles.append(Vector3(bp.x, bp.z, 0.6))
 	# Güney çıkışı (köy) ve kuzeyde zindan
 	var south := HALF - 2.0
 	Art.label(root, "Ötüken", Vector3(path_x(south), 3.2, south), 46)

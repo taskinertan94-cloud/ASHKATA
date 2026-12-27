@@ -165,7 +165,9 @@ static func parts(path: String) -> Array:
 	if _parts.has(path):
 		return _parts[path]
 	var out: Array = []
-	if ResourceLoader.exists(path):
+	if path.begins_with("proc:"):
+		out = Proc.parts(path)
+	elif ResourceLoader.exists(path):
 		var scene := load(path) as PackedScene
 		if scene:
 			var n := scene.instantiate()
