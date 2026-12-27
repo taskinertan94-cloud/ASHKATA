@@ -365,7 +365,7 @@ const REGIONS := [
 	{"name": "Yanardağ Eteği", "lv": [60, 70], "g1": "#2a1e1a", "g2": "#3c2820", "grass": "#4a2a1a", "water": "#ff5a1a", "style": "dead",
 		"env": ["#3a2020", "#a87060", 0.5, "#ffb080", 1.0], "dungeon": "Kor Ocağı",
 		"mobs": [["Kor Kurt", "wolf", "#ff8060", 1.1], ["Ateş Cini", "mage", "#ff7040", 1.0], ["Lav Arısı", "wasp", "#ff8040", 1.2]],
-		"elite": ["Alev Barbarı", "barbarian", "#ff6040", 1.2], "boss": ["Kor Boğası", "bull", "#c03020", 2.6], "tex": ["ash", "rock", "ash"], "tex_tint": "#ffffff", "trees": ["CommonTree_Dead_2", "BirchTree_Dead_3", "Willow_Dead_1"]},
+		"elite": ["Alev Barbarı", "barbarian", "#ff6040", 1.2], "boss": ["Kor Boğası", "bull", "#c03020", 2.6], "tex": ["ash", "rock", "ash"], "tex_tint": "#8a7c72", "trees": ["CommonTree_Dead_2", "BirchTree_Dead_3", "Willow_Dead_1"]},
 	{"name": "Gök Tapınağı", "lv": [70, 80], "g1": "#a8a498", "g2": "#c8c4b8", "grass": "#8a9a7a", "water": "#4fa3e0", "style": "pillar",
 		"env": ["#a8c8e8", "#e0e8f0", 0.6, "#ffffff", 1.2], "dungeon": "Gök Sarayı",
 		"mobs": [["Tapınak Muhafızı", "knight", "#f0f0ff", 1.0], ["Gök Kurdu", "wolf", "#90b0ff", 1.1], ["Kutsal Büyücü", "mage", "#f0f0ff", 1.0]],
@@ -480,7 +480,8 @@ static func build_field(root: Node3D, ri: int) -> Dictionary:
 		var z := HALF - 14.0 - f * (HALF * 2.0 - 30.0)
 		var pos := Vector3(path_x(z) + float(ms[1]) * rng.randf_range(34.0, 48.0), 0, z)
 		pos.x = clampf(pos.x, -HALF + 6, HALF - 6)
-		var lv := lo + int(f * (hi - lo))
+		# Metinler bölgenin canavarlarından yüksek seviyeli
+		var lv := mini(99, lo + 4 + int(f * (hi - lo + 2)))
 		camps.append({"pos": pos, "mob": ["Metin Taşı", "metin", "", 1.0], "lv": [lv, lv], "n": 1, "metin": true})
 		circles.append(Vector3(pos.x, pos.z, 1.4))
 	# Güney çıkışı (köy) ve kuzeyde zindan

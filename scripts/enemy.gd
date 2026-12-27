@@ -92,22 +92,127 @@ func build_metin(lv: int, difficulty: float) -> void:
 	height = 3.6
 	reach = 0.0
 	respawn_time = 180.0
-	var col := Color("#2a2430")
-	Art.cyl(self, 1.3, 1.6, 0.4, Vector3(0, 0.2, 0), Color("#4a4440"))
-	var body := Art.cyl(self, 0.55, 0.95, 3.0, Vector3(0, 1.8, 0), col, 0.4)
-	body.rotation.y = 0.4
-	Art.cyl(self, 0.0, 0.55, 0.7, Vector3(0, 3.65, 0), col, 0.4)
+	# Yüzü oyulmuş kaba gri kaya + seviyesine göre renkli parıltı
+	# her metin seviyesine göre farklı renkte parlar
+	var palette := [Color("#3affc0"), Color("#4aa8ff"), Color("#c45aff"), Color("#ff4a5a"), Color("#ff9a3a"), Color("#ffe04a")]
+	var glow_col: Color = palette[int(lv / 2) % palette.size()]
+	add_child(metin_rock(lv))
+	# yerdeki parıltı
+	var disc := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(5.2, 5.2)
+	disc.mesh = pm
+	disc.position.y = 0.05
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.material_override = aura_mat(glow_col, false)
+	add_child(disc)
+	# taşın arkasındaki hale
+	var halo := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(4.4, 5.2)
+	halo.mesh = qm
+	halo.position.y = 1.9
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo.material_override = aura_mat(glow_col, true)
+	add_child(halo)
 	runes = Art.pivot(self, Vector3.ZERO)
-	for i in 6:
-		var a := i * TAU / 6.0
-		var r := Art.box(runes, Vector3(0.12, 0.5, 0.04), Vector3(cos(a) * 0.82, 1.4 + (i % 2) * 0.9, sin(a) * 0.82), Color("#ff5a3a"), 0.4, 0.0, 3.0)
-		r.rotation.y = -a
 	var glow := OmniLight3D.new()
-	glow.position = Vector3(0, 2.2, 0)
-	glow.light_color = Color("#ff6a3a")
-	glow.light_energy = 1.6
-	glow.omni_range = 7.0
+	glow.position = Vector3(0, 1.4, 0)
+	glow.light_color = glow_col
+	glow.light_energy = 2.2
+	glow.omni_range = 7.5
 	add_child(glow)
+
+
+static var _rock_cache := {}
+
+
+## Gürültüyle bozulmuş uzun bir kaya; ön yüzünde oyuk göz ve ağız.
+static func metin_rock(seed_lv: int) -> MeshInstance3D:
+	var key := seed_lv % 5
+	var mi := MeshInstance3D.new()
+	if _rock_cache.has(key):
+		mi.mesh = _rock_cache[key]
+		return mi
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 28
+	sm.rings = 20
+	var arr := sm.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var noise := FastNoiseLite.new()
+	noise.seed = 17 + key * 13
+	noise.frequency = 0.9
+	noise.fractal_octaves = 4
+	for vi in verts.size():
+		var v := verts[vi]
+		var n := v.normalized()
+		var d := 1.0 + noise.get_noise_3dv(n * 1.7) * 0.38
+		# yüz: önde göz çukurları ve ağız
+		var face := Vector3(0, 0.25, 1).normalized()
+		for eye in [Vector3(-0.34, 0.42, 0.88), Vector3(0.34, 0.42, 0.88)]:
+			var e: Vector3 = eye.normalized()
+			d -= 0.2 * exp(-pow(n.distance_to(e) / 0.17, 2.0))
+		d -= 0.13 * exp(-pow(n.distance_to(Vector3(0, -0.05, 1).normalized()) / 0.2, 2.0))
+		d += 0.08 * exp(-pow(n.distance_to(Vector3(0, 0.2, 1).normalized()) / 0.12, 2.0))
+		var w := v * d
+		w = Vector3(w.x * 0.85, w.y * 1.95, w.z * 0.75)
+		w.y += 1.95
+		# alt kısmı genişlet, tepe biraz eğik
+		var t := clampf(w.y / 3.9, 0.0, 1.0)
+		w.x *= 1.15 - 0.35 * t
+		w.z *= 1.15 - 0.35 * t
+		w.x += t * t * 0.25
+		verts[vi] = w
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = null
+	arr[Mesh.ARRAY_TANGENT] = null
+	var st := SurfaceTool.new()
+	var tmp := ArrayMesh.new()
+	tmp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	st.create_from(tmp, 0)
+	st.generate_normals()
+	st.generate_tangents()
+	var mesh := st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load("res://assets/textures/rock_diff.jpg")
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://assets/textures/rock_nor.jpg")
+	mat.normal_scale = 1.4
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.9, 0.9, 0.9)
+	mat.albedo_color = Color("#9a9aa4")
+	mat.roughness = 0.9
+	mesh.surface_set_material(0, mat)
+	_rock_cache[key] = mesh
+	mi.mesh = mesh
+	return mi
+
+
+static func aura_mat(col: Color, billboard: bool) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode blend_add, unshaded, depth_draw_never, cull_disabled, shadows_disabled;
+uniform vec4 col : source_color;
+uniform bool bb;
+void vertex() {
+	if (bb) {
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	}
+}
+void fragment() {
+	vec2 d = UV - 0.5;
+	float r = length(d * (bb ? vec2(1.0, 0.85) : vec2(1.0)));
+	float ring = bb ? smoothstep(0.5, 0.15, r) * 0.28 : smoothstep(0.5, 0.18, r) * (0.75 + 0.25 * sin(TIME * 2.5));
+	ALBEDO = col.rgb * 0.9;
+	ALPHA = ring;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("bb", billboard)
+	return m
 
 
 func xp_reward() -> int:

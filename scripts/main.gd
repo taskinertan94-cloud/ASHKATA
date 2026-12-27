@@ -73,7 +73,7 @@ func _ready() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.25
 	env.adjustment_saturation = 0.85
-	env.adjustment_brightness = 0.95
+	env.adjustment_brightness = 1.02
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -121,7 +121,7 @@ func apply_gfx() -> void:
 
 var sword: Node3D
 var plight: OmniLight3D
-var REGION_LIGHT := [0.8, 0.58, 4.6, 0.25, 0.22, 3.9, 3.8, 0.55, 7.4, 8.4]
+var REGION_LIGHT := [0.8, 0.58, 4.6, 0.25, 0.22, 3.9, 2.8, 0.55, 7.4, 8.4]
 var DUNGEON_LIGHT := 3.4
 var ambient: CPUParticles3D
 var detector_t := 0.0
@@ -340,9 +340,9 @@ func dark_grade(to: String) -> void:
 	env.fog_density *= 1.0 + 0.9 * k
 	# Her haritayı aynı karanlık-sinematik parlaklığa dengele
 	var m: float = DUNGEON_LIGHT if to == "dungeon" else (REGION_LIGHT[ri] if to == "field" else 0.7)
-	env.ambient_light_energy *= m
+	env.ambient_light_energy *= m * 1.2
 	sun.light_energy *= sqrt(m)
-	env.tonemap_exposure = 1.05 * pow(m, 0.25)
+	env.tonemap_exposure = 1.1 * pow(m, 0.25)
 	plight.light_energy = 2.2 if to == "dungeon" else (1.4 if to == "field" else 0.6)
 	plight.omni_range = 13.0 if to == "dungeon" else 9.0
 
