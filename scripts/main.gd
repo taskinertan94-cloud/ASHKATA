@@ -71,9 +71,9 @@ func _ready() -> void:
 	env.fog_density = 0.012
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.2
-	env.adjustment_saturation = 0.9
-	env.adjustment_brightness = 0.97
+	env.adjustment_contrast = 1.25
+	env.adjustment_saturation = 0.85
+	env.adjustment_brightness = 0.95
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -121,6 +121,8 @@ func apply_gfx() -> void:
 
 var sword: Node3D
 var plight: OmniLight3D
+var REGION_LIGHT := [0.8, 0.58, 4.6, 0.25, 0.22, 3.9, 3.8, 0.55, 7.4, 8.4]
+var DUNGEON_LIGHT := 3.4
 var ambient: CPUParticles3D
 var detector_t := 0.0
 var detector_arrow: Node3D
@@ -328,14 +330,19 @@ func load_region(to: String, from: String = "", instant: bool = false) -> void:
 
 ## Karanlık, sinematik hava: soğuk gölgeler, sıcak güneş, koyu sisli uzaklık.
 func dark_grade(to: String) -> void:
-	var k := 0.6 if to == "field" else (0.25 if to == "dungeon" else 0.35)
+	var k := 0.85 if to == "field" else (0.3 if to == "dungeon" else 0.45)
 	env.ambient_light_color = env.ambient_light_color.lerp(Color("#56658a"), 0.35 * k)
-	env.ambient_light_energy *= 1.0 - 0.4 * k
+	env.ambient_light_energy *= 1.0 - 0.45 * k
 	sun.light_color = sun.light_color.lerp(Color("#ffb878"), 0.3 * k)
 	sun.light_energy *= 1.0 + 0.1 * k
 	env.background_color = env.background_color.darkened(0.55 * k)
 	env.fog_light_color = env.fog_light_color.darkened(0.5 * k).lerp(Color("#3a4250"), 0.3 * k)
 	env.fog_density *= 1.0 + 0.9 * k
+	# Her haritayı aynı karanlık-sinematik parlaklığa dengele
+	var m: float = DUNGEON_LIGHT if to == "dungeon" else (REGION_LIGHT[ri] if to == "field" else 0.7)
+	env.ambient_light_energy *= m
+	sun.light_energy *= sqrt(m)
+	env.tonemap_exposure = 1.05 * pow(m, 0.25)
 	plight.light_energy = 2.2 if to == "dungeon" else (1.4 if to == "field" else 0.6)
 	plight.omni_range = 13.0 if to == "dungeon" else 9.0
 
