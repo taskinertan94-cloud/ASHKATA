@@ -172,7 +172,12 @@ void fragment() {
 	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vcover.add_child(video)
 	video.finished.connect(end_intro)
-	if video.stream == null:
+	web_intro = OS.has_feature("web")
+	if web_intro:
+		# Webde video yükleme sırasında HTML'de oynuyor; burada tekrar oynatma
+		video.stream = null
+		vcover.color = Color(0, 0, 0, 1)
+	if video.stream == null and not web_intro:
 		intro = false
 		vcover.visible = false
 	get_viewport().size_changed.connect(place)
@@ -214,10 +219,18 @@ var intro := true
 var intro_t := 0.0
 var video: VideoStreamPlayer
 var vcover: ColorRect
+var web_intro := false
 
 
 func _process(delta: float) -> void:
 	# Telefonda ilk kareler takılabilir: saat ileri fırlamasın
+	if intro and web_intro:
+		# HTML'deki Chapo videosu kalkana kadar bekle
+		intro_t += minf(delta, 1.0 / 30.0)
+		var gone = JavaScriptBridge.eval("document.getElementById('chapo')==null", true)
+		if gone == true or intro_t > 12.0:
+			end_intro()
+		return
 	if intro:
 		# ilk ağır kareler geçince oynat, yoksa video bir anda biter
 		warm += 1

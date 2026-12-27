@@ -43,6 +43,10 @@ jobs:
           ls build
           test -s build/index.service.worker.js
           echo "${GITHUB_SHA::7}" > build/surum.txt
+          cp web_extra/chapo.mp4 build/chapo.mp4
+          # açılış videosu da çevrimdışı önbelleğe girsin
+          sed -i 's/const CACHED_FILES = \[/const CACHED_FILES = ["chapo.mp4",/' build/index.service.worker.js
+          grep -q '"chapo.mp4"' build/index.service.worker.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build
