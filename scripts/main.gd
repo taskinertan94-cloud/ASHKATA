@@ -100,6 +100,14 @@ func _ready() -> void:
 	refresh_weapon()
 	apply_gfx()
 	load_region("town", "", true)
+	if not Game.skip_title:
+		var ts := TitleScreen.new()
+		hud.set_process_input(false)
+		hud.visible = false
+		ts.started.connect(func():
+			hud.visible = true
+			hud.set_process_input(true))
+		add_child(ts)
 
 
 ## Grafik kalitesi: Düşük / Orta / Yüksek / Ultra

@@ -3,6 +3,11 @@ config_version=5
 
 [application]
 
+boot_splash/bg_color=Color(0.02, 0.012, 0.016, 1)
+boot_splash/image="res://assets/ui/boot.png"
+boot_splash/fullsize=false
+boot_splash/use_filter=true
+
 config/name="ASHKATA"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")

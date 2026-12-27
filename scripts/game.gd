@@ -92,6 +92,7 @@ var switches := 0
 var show_fps := true
 var mana := 100.0
 var QUESTS: Array = []
+var skip_title := false
 
 
 func _ready() -> void:

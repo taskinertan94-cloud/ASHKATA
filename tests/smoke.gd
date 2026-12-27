@@ -30,6 +30,7 @@ func run() -> void:
 	await process_frame
 	var g = root.get_node("Game")
 	print("DBG ", g.get_instance_id(), " ", g.level, " ", g.gold)
+	g.skip_title = true
 	g.level = 1; g.xp = 0; g.gold = 1000; g.potions = 3; g.inventory = []; g.has_pet = false; g.weapon = 0; g.mats = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.luck = 0; g.blue = 3; g.pet_lv = 1; g.pet_xp = 0; g.pet_food = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.boss_timer = 600.0; g.scrolls = 0; g.quest_i = 0; g.quest_active = false; g.skill_lv = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]; g.books = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; g.skill_points = 0; g.group = -1; g.equipped = {"2": {"slot": 2, "lv": 1, "plus": 0, "bonus": []}, "3": {"slot": 3, "lv": 1, "plus": 0, "bonus": []}}; g.hp = g.max_hp()
 	m = load("res://scenes/main.tscn").instantiate()
 	root.add_child(m)
