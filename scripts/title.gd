@@ -18,6 +18,18 @@ var leaving := false
 var shake := 0.0
 var next_bolt := 3.5
 var font: Font
+var bar_bg: ColorRect
+var bar_fill: ColorRect
+var bar_frame: Panel
+var tip_i := 0
+const TIPS := [
+	"Metin taşları her kırılışta beceri kitabı ve Uğur Taşı düşürür.",
+	"Uğur Taşı demircide basma şansını %10 artırır.",
+	"Her haritada 10 dakikada bir dünya bossu çıkar.",
+	"Boss Ruhu ile petini besle, seninle birlikte güçlensin.",
+	"Kendinden çok düşük canavarlar az deneyim verir.",
+	"Seviye 5'te Yaşlı Kam'dan yolunu seç: Kılıç ya da Okçuluk.",
+]
 
 
 func _ready() -> void:
@@ -118,16 +130,31 @@ void fragment() {
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(sub)
 	tap = Label.new()
-	tap.text = "Başlamak için dokun"
+	tap.text = "Yükleniyor..."
 	tap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tap.add_theme_font_override("font", font)
-	tap.add_theme_font_size_override("font_size", 18)
+	tap.add_theme_font_size_override("font_size", 15)
 	tap.add_theme_color_override("font_color", Color("#f1e6cc"))
 	tap.add_theme_constant_override("outline_size", 6)
 	tap.add_theme_color_override("font_outline_color", Color.BLACK)
 	tap.modulate.a = 0.0
 	tap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(tap)
+	bar_frame = Panel.new()
+	var fs := StyleBoxFlat.new()
+	fs.bg_color = Color(0.05, 0.03, 0.03, 0.9)
+	fs.border_color = Color("#8a6a3a")
+	fs.set_border_width_all(2)
+	fs.set_corner_radius_all(3)
+	bar_frame.add_theme_stylebox_override("panel", fs)
+	bar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar_frame)
+	bar_fill = ColorRect.new()
+	bar_fill.color = Color("#d98a2a")
+	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar_fill)
+	bar_frame.modulate.a = 0.0
+	bar_fill.modulate.a = 0.0
 	flash = ColorRect.new()
 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	flash.color = Color(1, 0.95, 0.85, 0.0)
@@ -148,8 +175,11 @@ func place() -> void:
 	title.position = Vector2(0, s.y * 0.64)
 	sub.size = Vector2(s.x, 30)
 	sub.position = Vector2(0, s.y * 0.64 + 98)
-	tap.size = Vector2(s.x, 30)
-	tap.position = Vector2(0, s.y - 46)
+	tap.size = Vector2(s.x, 24)
+	tap.position = Vector2(0, s.y - 58)
+	var bw := minf(520.0, s.x * 0.5)
+	bar_frame.size = Vector2(bw, 12)
+	bar_frame.position = Vector2((s.x - bw) / 2.0, s.y - 28)
 	var em: CPUParticles2D = root.get_node("embers")
 	em.position = Vector2(s.x / 2.0, s.y + 10)
 	em.emission_rect_extents = Vector2(s.x / 2.0, 10)
@@ -181,8 +211,21 @@ func _process(delta: float) -> void:
 		slash.scale.x = 1.0 + (1.0 - slash.color.a) * 0.3
 	if t >= 2.1:
 		sub.modulate.a = clampf((t - 2.1) / 0.8, 0.0, 1.0)
-	if t >= 2.8:
-		tap.modulate.a = 0.45 + 0.55 * absf(sin((t - 2.8) * 2.4))
+	# Yükleme çubuğu: dolunca oyun kendiliğinden açılır
+	var p := clampf((t - 0.4) / 4.6, 0.0, 1.0)
+	p = 1.0 - pow(1.0 - p, 1.6)
+	var vis := clampf((t - 0.3) / 0.5, 0.0, 1.0)
+	bar_frame.modulate.a = vis
+	bar_fill.modulate.a = vis
+	tap.modulate.a = vis
+	bar_fill.position = bar_frame.position + Vector2(2, 2)
+	bar_fill.size = Vector2((bar_frame.size.x - 4) * p, bar_frame.size.y - 4)
+	bar_fill.color = Color("#b8501a").lerp(Color("#ffc85a"), p)
+	tip_i = int(t / 2.6) % TIPS.size()
+	tap.text = "%s   %d%%" % [TIPS[tip_i], int(p * 100)] if p < 1.0 else "Hazır"
+	if p >= 1.0 and ready_to_start and t > 5.3:
+		start()
+		return
 	# sarsıntı
 	if shake > 0.0:
 		shake = maxf(0.0, shake - delta)
