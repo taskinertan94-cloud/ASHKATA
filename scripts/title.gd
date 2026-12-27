@@ -189,8 +189,15 @@ func place() -> void:
 	slash.rotation = -0.08
 
 
+var warm := 0
+
+
 func _process(delta: float) -> void:
-	t += delta
+	# Telefonda ilk kareler takılabilir: saat ileri fırlamasın
+	warm += 1
+	if warm < 6:
+		return
+	t += minf(delta, 1.0 / 30.0)
 	if leaving:
 		return
 	# 1) maske karanlıktan yavaşça belirir ve hafifçe yaklaşır
