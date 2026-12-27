@@ -180,6 +180,45 @@ func _ready() -> void:
 	Game.changed.connect(refresh)
 	Game.message.connect(show_message)
 	refresh()
+	if OS.has_feature("web"):
+		# iPhone çentiği: ekran tam dolsun, tuşlar güvenli alanda kalsın
+		var timer := Timer.new()
+		timer.wait_time = 0.5
+		timer.autostart = true
+		timer.process_mode = Node.PROCESS_MODE_ALWAYS
+		timer.timeout.connect(apply_safe_area)
+		add_child(timer)
+		apply_safe_area.call_deferred()
+
+
+var safe_last := Vector3.ZERO
+
+
+func apply_safe_area() -> void:
+	var raw = JavaScriptBridge.eval("window.ashSafe?window.ashSafe():''", true)
+	if not raw is String:
+		return
+	var v: PackedStringArray = raw.split(",")
+	if v.size() < 4 or float(v[3]) <= 0.0:
+		return
+	var k := get_viewport().get_visible_rect().size.x / float(v[3])
+	set_insets(Vector3(float(v[0]), float(v[1]), float(v[2])) * k)
+
+
+## x: sol, y: sağ, z: alt boşluk (oyun birimi)
+func set_insets(m: Vector3) -> void:
+	if m.is_equal_approx(safe_last):
+		return
+	safe_last = m
+	root.offset_left = m.x
+	root.offset_right = -m.y
+	root.offset_bottom = -m.z
+	# karartmalar ekranın tamamını kaplamaya devam etsin
+	for c in [root.get_child(0), death_label, fade_rect]:
+		c.offset_left = -m.x
+		c.offset_right = m.y
+		c.offset_bottom = m.z
+	overlay.queue_redraw()
 
 
 func quest_button(parent: Control, fn: Callable) -> Button:
@@ -331,6 +370,10 @@ func button_at(p: Vector2) -> String:
 func _input(event: InputEvent) -> void:
 	if menu_open:
 		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		# dokunuşu güvenli alan kaymasına göre tuş koordinatına çevir
+		event = event.duplicate()
+		event.position -= overlay.global_position
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed and t.position.distance_to(Vector2(overlay.size.x - 74, 76)) < 64.0:
@@ -343,7 +386,7 @@ func _input(event: InputEvent) -> void:
 				attack_index = t.index
 			elif b != "":
 				action.emit(b)
-			elif qbox.get_global_rect().has_point(t.position):
+			elif qbox.get_global_rect().has_point(t.position + overlay.global_position):
 				pass
 			elif t.position.x < overlay.size.x * 0.5 and t.position.y > 120 and joy_index == -1:
 				joy_index = t.index
