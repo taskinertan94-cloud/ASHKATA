@@ -657,7 +657,8 @@ func drop_rewards(e: Enemy) -> void:
 		if dungeon and randf() < 0.05:
 			drop(e.position, "scroll")
 	# Eşya düşmesi nadir: 1 yıllık oyun
-	var item_chance := (0.25 if e == world_boss else 0.15) if e.boss else (0.006 if dungeon else 0.003) * (2.0 if e.elite else 1.0)
+	# Normal canavar %10, elit %15, zindan %12, boss %15-25
+	var item_chance := (0.25 if e == world_boss else 0.15) if e.boss else (0.15 if e.elite else (0.12 if dungeon else 0.10))
 	if randf() < item_chance:
 		drop(e.position, "item", Game.make_item(e.level, 3.0 if e.boss else 1.0))
 	if randf() < 0.025:
