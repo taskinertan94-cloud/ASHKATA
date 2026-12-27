@@ -100,6 +100,7 @@ func _ready() -> void:
 	refresh_weapon()
 	apply_gfx()
 	load_region("town", "", true)
+	add_child(RotateHint.new())
 	if not Game.skip_title:
 		var ts := TitleScreen.new()
 		hud.set_process_input(false)

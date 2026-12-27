@@ -160,12 +160,32 @@ void fragment() {
 	flash.color = Color(1, 0.95, 0.85, 0.0)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(flash)
+	# Stüdyo açılış videosu (Chapo Game Studio)
+	vcover = ColorRect.new()
+	vcover.color = Color.BLACK
+	vcover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vcover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(vcover)
+	video = VideoStreamPlayer.new()
+	video.stream = load("res://assets/video/chapo.ogv")
+	video.expand = true
+	video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vcover.add_child(video)
+	video.finished.connect(end_intro)
+	if video.stream == null:
+		intro = false
+		vcover.visible = false
 	get_viewport().size_changed.connect(place)
 	place()
 
 
 func place() -> void:
 	var s := root.get_viewport_rect().size
+	if video:
+		# 16:9 videoyu ekrana sığdır, taşan kısım siyahla birleşir
+		var vs := Vector2(1280, 720) * minf(s.x / 1280.0, s.y / 720.0)
+		video.size = vs
+		video.position = (s - vs) / 2.0
 	var h := s.y * 0.98
 	mask.size = Vector2(h, h)
 	mask.pivot_offset = mask.size / 2.0
@@ -190,10 +210,27 @@ func place() -> void:
 
 
 var warm := 0
+var intro := true
+var intro_t := 0.0
+var video: VideoStreamPlayer
+var vcover: ColorRect
 
 
 func _process(delta: float) -> void:
 	# Telefonda ilk kareler takılabilir: saat ileri fırlamasın
+	if intro:
+		# ilk ağır kareler geçince oynat, yoksa video bir anda biter
+		warm += 1
+		if warm < 8:
+			return
+		if warm == 8:
+			video.play()
+			return
+		intro_t += minf(delta, 1.0 / 30.0)
+		# video takılır ya da açılmazsa yine de devam et
+		if intro_t > 6.0 or (intro_t > 1.5 and not video.is_playing()):
+			end_intro()
+		return
 	warm += 1
 	if warm < 6:
 		return
@@ -247,6 +284,17 @@ func _process(delta: float) -> void:
 	flash.color.a = maxf(0.0, flash.color.a - delta * 3.0)
 
 
+func end_intro() -> void:
+	if not intro:
+		return
+	intro = false
+	warm = 0
+	video.stop()
+	var tw := create_tween()
+	tw.tween_property(vcover, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(vcover.hide)
+
+
 func bolt(power: float) -> void:
 	flash.color.a = power
 	var tw := create_tween()
@@ -257,6 +305,9 @@ func bolt(power: float) -> void:
 func _on_input(event: InputEvent) -> void:
 	var pressed: bool = (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed)
 	if not pressed or leaving:
+		return
+	if intro:
+		end_intro()
 		return
 	if not ready_to_start:
 		t = maxf(t, 1.5)
