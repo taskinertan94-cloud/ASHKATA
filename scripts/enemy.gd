@@ -106,21 +106,12 @@ func build_metin(lv: int, difficulty: float) -> void:
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	disc.material_override = aura_mat(glow_col, false)
 	add_child(disc)
-	# taşın arkasındaki hale
-	var halo := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(4.4, 5.2)
-	halo.mesh = qm
-	halo.position.y = 1.9
-	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	halo.material_override = aura_mat(glow_col, true)
-	add_child(halo)
 	runes = Art.pivot(self, Vector3.ZERO)
 	var glow := OmniLight3D.new()
 	glow.position = Vector3(0, 1.4, 0)
 	glow.light_color = glow_col
-	glow.light_energy = 2.2
-	glow.omni_range = 7.5
+	glow.light_energy = 1.0
+	glow.omni_range = 5.0
 	add_child(glow)
 
 
@@ -204,7 +195,7 @@ void vertex() {
 void fragment() {
 	vec2 d = UV - 0.5;
 	float r = length(d * (bb ? vec2(1.0, 0.85) : vec2(1.0)));
-	float ring = bb ? smoothstep(0.5, 0.15, r) * 0.28 : smoothstep(0.5, 0.18, r) * (0.75 + 0.25 * sin(TIME * 2.5));
+	float ring = bb ? smoothstep(0.5, 0.15, r) * 0.28 : smoothstep(0.5, 0.2, r) * 0.45;
 	ALBEDO = col.rgb * 0.9;
 	ALPHA = ring;
 }"""
